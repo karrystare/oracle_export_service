@@ -13,7 +13,7 @@ You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.
 
 ```powershell
 uv sync
-uv run pytest
+uv run pytest -n auto
 .\run.bat
 ```
 

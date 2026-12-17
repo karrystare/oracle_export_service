@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Oracle Export Service{% endblock %}
+{% block nav %}{% with active="/definitions" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+
+{% macro field_error(name) -%}
+{% if errors.get(name) %}<p class="error field-error">{{ errors[name] }}</p>{% endif %}
+{%- endmacro %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+{% if errors %}<p class="notice error" role="alert">Please fix the {{ errors | length }} problem{{ "s" if errors | length > 1 }} below.</p>{% endif %}
+
+<form class="editor card" method="post" action="{{ action }}" enctype="multipart/form-data">
+  {% if values.copy_template_from %}<input type="hidden" name="copy_of" value="{{ values.copy_template_from }}">{% endif %}
+
+  <label>Name <input name="name" value="{{ values.name }}" required></label>
+  {{ field_error("name") }}
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+
+  <label>Oracle connection
+    <select name="connection_name" required>
+      <option value="">Choose…</option>
+      {% for name in connections %}<option value="{{ name }}"{% if name == values.connection_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  {{ field_error("connection_name") }}
+
+  <label>SQL
+    <textarea name="sql_text" rows="8" spellcheck="false" required
+      hx-post="/definitions/parameters" hx-trigger="input changed delay:500ms, change" hx-target="#parameters" hx-swap="outerHTML">{{ values.sql_text }}</textarea>
+  </label>
+  {{ field_error("sql_text") }}
+  {% with parameters=parameters %}{% include "_parameters.html" %}{% endwith %}
+  <p class="muted small">Parameters are always passed as text. Convert in the SQL if needed, for example <code>TO_DATE(:period, 'YYYY-MM')</code>.</p>
+
+  <fieldset>
+    <legend>Outputs</legend>
+    <label class="inline"><input type="checkbox" name="output_xlsx"{% if values.output_xlsx %} checked{% endif %}> Excel</label>
+    <label class="inline"><input type="checkbox" name="output_json"{% if values.output_json %} checked{% endif %}> JSON</label>
+    {{ field_error("outputs") }}
+  </fieldset>
+
+  <fieldset>
+    <legend>Template and placement (Excel)</legend>
+    <label>Template (.xlsx)
+      <input type="file" name="template" accept=".xlsx"
+        hx-post="/definitions/template-sheets" hx-encoding="multipart/form-data" hx-trigger="change"
+        hx-target="#target-sheet" hx-swap="outerHTML">
+    </label>
+    {% if stored_template %}
+      <p class="muted small">Current Template: {% if template_source %}<a href="/definitions/{{ template_source }}/template">{{ stored_template }}</a>{% else %}{{ stored_template }}{% endif %}. Choose a file only to replace it.</p>
+    {% endif %}
+    {% if uploaded_template and errors %}<p class="muted small">Choose {{ uploaded_template }} again: browsers don't keep a chosen file after a failed save.</p>{% endif %}
+    {{ field_error("template") }}
+
+    {% with sheets=sheets, selected=values.target_sheet, error=errors.get("target_sheet") %}{% include "_target_sheet.html" %}{% endwith %}
+
+    <label>Start cell <input name="start_cell" value="{{ values.start_cell }}" size="8" required></label>
+    <p class="muted small">The Template's row at the Start Cell is the Style Row: every data row copies its formatting.</p>
+    {{ field_error("start_cell") }}
+    <label class="inline"><input type="checkbox" name="write_headers"{% if values.write_headers %} checked{% endif %}> Write column headers in the row above the Start Cell</label>
+    <label>Rows per sheet <input name="rows_per_sheet" value="{{ values.rows_per_sheet }}" inputmode="numeric" size="10"></label>
+    <p class="muted small">After this many rows a new sheet starts from a fresh copy of the Template sheet. Default {{ "{:,}".format(default_rows_per_sheet) }}.</p>
+    {{ field_error("rows_per_sheet") }}
+  </fieldset>
+
+  <div class="actions">
+    <button type="submit">Save</button>
+    <a href="/definitions">Cancel</a>
+  </div>
+</form>
+{% endblock %}

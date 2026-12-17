@@ -40,3 +40,19 @@ button.secondary { background: transparent; color: var(--accent); border: 1px so
 button.danger { background: transparent; color: var(--error); border: 1px solid var(--error); }
 .notice { padding: .7rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
 .notice.error { background: #fdecea; }
+.page-head { display: flex; align-items: center; justify-content: space-between; }
+a.button { display: inline-block; background: var(--accent); color: #fff; border-radius: 6px; padding: .5rem 1rem; text-decoration: none; }
+.filters { display: flex; gap: .5rem; margin-bottom: 1rem; }
+.filters input, .filters select { display: inline-block; width: auto; margin: 0; padding: .45rem; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+.small { font-size: .8rem; }
+.danger-link { color: var(--error); }
+.editor { max-width: 52rem; }
+.editor textarea, .editor select { display: block; width: 100%; box-sizing: border-box; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--text); }
+.editor textarea { font-family: ui-monospace, Consolas, monospace; }
+.editor fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 1rem 0; padding: .75rem 1rem; }
+.editor legend { font-weight: 600; padding: 0 .3rem; }
+label.inline { display: inline-flex; align-items: center; gap: .4rem; margin-right: 1rem; color: var(--text); font-size: .9rem; }
+label.inline input { display: inline; width: auto; margin: 0; }
+.field-error { margin: -.5rem 0 .8rem; font-size: .85rem; }
+.parameters { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: -.4rem 0 .4rem; }
+.parameters code { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 .3rem; }

@@ -41,4 +41,33 @@ MIGRATIONS: list[Migration] = [
         CREATE INDEX accounts_status ON accounts (status);
         """,
     ),
+    Migration(
+        3,
+        """
+        CREATE TABLE definitions (
+            id                INTEGER PRIMARY KEY,
+            name              TEXT    NOT NULL COLLATE NOCASE,
+            description       TEXT    NOT NULL DEFAULT '',
+            connection_name   TEXT    NOT NULL,
+            sql_text          TEXT    NOT NULL,
+            output_xlsx       INTEGER NOT NULL,
+            output_json       INTEGER NOT NULL,
+            template_blob     BLOB,
+            template_filename TEXT,
+            template_sha256   TEXT,
+            target_sheet      TEXT,
+            start_cell        TEXT    NOT NULL DEFAULT 'A1',
+            write_headers     INTEGER NOT NULL DEFAULT 0,
+            rows_per_sheet    INTEGER NOT NULL DEFAULT 1000000,
+            created_by        INTEGER REFERENCES accounts (id),
+            created_at        TEXT    NOT NULL,
+            updated_by        INTEGER REFERENCES accounts (id),
+            updated_at        TEXT    NOT NULL,
+            deleted_at        TEXT,
+            deleted_by        INTEGER REFERENCES accounts (id)
+        );
+        -- Names are unique among Definitions that aren't deleted.
+        CREATE UNIQUE INDEX definitions_live_name ON definitions (name) WHERE deleted_at IS NULL;
+        """,
+    ),
 ]

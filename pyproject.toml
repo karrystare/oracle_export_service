@@ -13,6 +13,7 @@ dependencies = [
     "itsdangerous>=2.2.0",
     "jinja2>=3.1.6",
     "ldap3>=2.9.1",
+    "openpyxl>=3.1.5",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.36",
     "uvicorn>=0.58.0",
@@ -29,6 +30,7 @@ build-backend = "uv_build"
 dev = [
     "httpx2>=2.18.1",
     "pytest>=9.2.0",
+    "pytest-xdist>=3.9.0",
 ]
 
 [tool.pytest.ini_options]
