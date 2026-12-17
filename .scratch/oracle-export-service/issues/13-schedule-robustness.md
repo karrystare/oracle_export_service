@@ -4,20 +4,20 @@
 
 **Blocked by:** 12 (Schedule to Latest Output)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Overlap and downtime**
-- [ ] If a Schedule comes due while the same Definition's previous Scheduled Run is still queued or running, a `skipped` Job is recorded ("previous run still in progress") and the Schedule moves to its next time.
-- [ ] If the service was down past one or more due times, exactly one catch-up run happens when it starts (`is_catch_up`, noted "catch-up run"). After that the Schedule continues from the next future time. Missed runs are not backfilled.
+- [x] If a Schedule comes due while the same Definition's previous Scheduled Run is still queued or running, a `skipped` Job is recorded ("previous run still in progress") and the Schedule moves to its next time.
+- [x] If the service was down past one or more due times, exactly one catch-up run happens when it starts (`is_catch_up`, noted "catch-up run"). After that the Schedule continues from the next future time. Missed runs are not backfilled.
 
 **Failures**
-- [ ] When a run fails, its temporary files are deleted. The previous Latest Output is left untouched and can still be downloaded. There's no automatic retry.
-- [ ] Before writing, the Worker checks the free space on the `OUTPUT_DIR` drive. If there isn't enough, the Job is `failed_disk` ("not enough disk space") and the old Latest Output is untouched.
-- [ ] The Definitions list and the dashboard show "last scheduled run failed" in red.
+- [x] When a run fails, its temporary files are deleted. The previous Latest Output is left untouched and can still be downloaded. There's no automatic retry.
+- [x] Before writing, the Worker checks the free space on the `OUTPUT_DIR` drive. If there isn't enough, the Job is `failed_disk` ("not enough disk space") and the old Latest Output is untouched.
+- [x] The Definitions list and the dashboard show "last scheduled run failed" in red.
 
 **Cleanup**
-- [ ] Soft-deleting a Definition turns its Schedule off and deletes its Latest Output files. The Job Log is kept.
-- [ ] On startup, files in `OUTPUT_DIR` that no `latest_outputs` reference points to are deleted.
+- [x] Soft-deleting a Definition turns its Schedule off and deletes its Latest Output files. The Job Log is kept.
+- [x] On startup, files in `OUTPUT_DIR` that no `latest_outputs` reference points to are deleted.
 
 **Tests**
-- [ ] Tests use a fake clock and a fake disk monitor.
+- [x] Tests use a fake clock and a fake disk monitor.

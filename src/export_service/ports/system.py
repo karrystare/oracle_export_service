@@ -1,6 +1,7 @@
-"""How much memory the server and each Worker process are using."""
+"""How much memory the server and each Worker process are using, and how much disk is free."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 
@@ -19,4 +20,10 @@ class SystemMonitor(Protocol):
 
     def process_memory(self, pid: int) -> ProcessMemory | None:
         """None once the process has gone."""
+        ...
+
+
+class DiskSpace(Protocol):
+    def free_bytes(self, path: Path) -> int:
+        """Free space on the drive that holds path."""
         ...

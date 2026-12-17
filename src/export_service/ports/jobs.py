@@ -107,6 +107,10 @@ class NewJob:
     schedule_id: int | None = None
     is_catch_up: bool = False
     schedule_edited_by: int | None = None
+    # A Job recorded as already over, such as a skipped Scheduled Run, says so here.
+    status: JobStatus = JobStatus.QUEUED
+    finished_at: datetime | None = None
+    error_message: str | None = None
 
 
 class JobRepository(Protocol):

@@ -32,6 +32,9 @@
     </form>
   {% endif %}
 
+  {% if job.status.value == "skipped" %}
+    <p class="notice" data-status="skipped"><strong>{{ status_labels[job.status.value] }}:</strong> {{ job.error_message or "" }}.</p>
+  {% endif %}
   {% if job.status.is_failure or job.status.value == "cancelled" %}
     <p class="notice error" data-status="{{ job.status.value }}"><strong>{{ status_labels[job.status.value] }}.</strong> {{ job.error_message or "" }}</p>
   {% endif %}

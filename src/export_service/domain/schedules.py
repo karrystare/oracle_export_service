@@ -6,6 +6,8 @@ from datetime import date, datetime, timedelta, tzinfo
 
 from croniter import croniter
 
+from export_service.domain.jobs import JobStatus
+
 
 class CronError(ValueError):
     """Not a standard 5-field cron expression."""
@@ -24,6 +26,12 @@ class Schedule:
     updated_by: int | None
     updated_at: datetime
     updated_by_name: str | None = None
+    definition_name: str | None = None
+    last_job_status: JobStatus | None = None  # of the last run started; skipped occurrences don't count
+
+    @property
+    def last_run_failed(self) -> bool:
+        return self.last_job_status is not None and self.last_job_status.is_failure
 
 
 def check_cron(expression: str) -> str:

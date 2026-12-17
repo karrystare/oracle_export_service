@@ -40,6 +40,8 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
             container.auth.ensure_local_admin()
             container.jobs.recover_after_restart()
             container.ramps.recover_after_restart()
+            container.latest_outputs.recover_after_restart()
+            container.schedules.recover_after_restart()
             container.jobs.start()
             container.schedule_poller.start()
             logger.info(

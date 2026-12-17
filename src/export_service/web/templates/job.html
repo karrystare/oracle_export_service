@@ -10,7 +10,7 @@
   Its Outputs are measured and discarded.</p>
 {% endif %}
 <dl class="facts">
-  <dt>Run by</dt><dd>{{ job.requested_by_name or "Scheduler" }}</dd>
+  <dt>Run by</dt><dd>{{ job.requested_by_name or "Scheduler" }}{% if job.is_catch_up %} · catch-up run{% endif %}</dd>
   <dt>Queued</dt><dd>{{ job.queued_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC</dd>
   <dt>Connection</dt><dd>{{ job.snapshot.connection_name }}</dd>
   {% for name, value in job.params.items() %}<dt>{{ name }}</dt><dd><code>{{ value }}</code></dd>{% endfor %}

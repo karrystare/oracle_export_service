@@ -48,6 +48,15 @@ An Admin gives a Definition a **Schedule** in its editor: a 5-field cron express
 - Every approved Account sees Scheduled Runs and downloads the Latest Output from the Definitions list. The file is named after the Definition and when it was produced, like `GL_2026-12-18_0200.xlsx`.
 - Copying a Definition doesn't copy its Schedule.
 
+When things go wrong:
+
+- **The last run is still going:** if a Schedule comes due while its previous Scheduled Run is still queued or running, the Job Log records a `skipped` Job ("previous run still in progress"), and the Schedule moves on to its next time.
+- **The service was down:** if one or more due times passed while it was down, it runs the Definition **once** when it starts again, marked "catch-up run". It then carries on from the next future time; missed runs aren't backfilled.
+- **A run fails:** its temporary files are deleted and the previous Latest Output stays downloadable. There's no automatic retry. The Definitions list and the dashboard show "last scheduled run failed" in red until a run succeeds; an Admin can press **Run schedule now**.
+- **The disk is short:** before writing each file, the Worker checks the free space on the `OUTPUT_DIR` drive. The old Latest Output is still there while the new file is written, so the drive needs room for the whole new file. If there isn't room, the run fails as `failed_disk` ("not enough disk space"). A drive that fills up mid-write fails the same way.
+- **A Definition is deleted:** its Schedule is switched off and its Latest Output files are deleted to free the disk. Its Job Log is kept. A run still going when it's deleted leaves no files behind.
+- **On startup,** files in `OUTPUT_DIR` that no Latest Output points to are deleted: leftovers from a run cut off mid-run or mid-swap. Only files named the way Scheduled Runs name them (`<definition id>\job-<id>.xlsx|json`, optionally `.partial`) are touched. Anything else in `OUTPUT_DIR` is left alone.
+
 ## Memory and how a Job can fail
 
 Each Job runs in its own Worker process, so a Job that runs out of memory takes down only its Worker, never the service.

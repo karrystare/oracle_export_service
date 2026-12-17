@@ -40,6 +40,7 @@
           {%- for output in outputs.values() | sort(attribute="kind.value", reverse=true) %}<a href="/definitions/{{ d.id }}/latest/{{ output.kind.value }}">{{ "Excel" if output.kind.value == "xlsx" else "JSON" }}</a>{{ " · " if not loop.last }}{% endfor %}
           <div class="muted small">{{ local_time(outputs.values() | map(attribute="produced_at") | max) }}</div>
         {%- elif schedule %}<span class="muted">none yet</span>{% else %}<span class="muted">—</span>{% endif %}
+        {%- if schedule and schedule.last_run_failed %}<div class="small"><a href="/jobs/{{ schedule.last_job_id }}"><span class="error">last scheduled run failed</span></a></div>{% endif %}
         {%- if schedule %}<div class="muted small">{% if schedule.enabled %}next {{ local_time(schedule.next_run_at) }}{% else %}Schedule off{% endif %}</div>{% endif %}</td>
       <td>{{ d.updated_by_name or "" }}<div class="muted small">{{ d.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC</div></td>
       <td>

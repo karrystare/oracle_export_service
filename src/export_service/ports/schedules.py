@@ -29,7 +29,12 @@ class ScheduleRepository(Protocol):
         """In one transaction: add the Job and move next_run_at on, but only if it is still due_at.
 
         None if another pass already claimed this due time: each due time starts exactly one run.
+        A queued Job becomes the Schedule's last_job_id; a skipped one doesn't.
         """
+        ...
+
+    def switch_off(self, definition_id: int) -> None:
+        """The Definition's Schedule, if it has one, stops running: off, with no next run."""
         ...
 
     def record_run(self, schedule_id: int, job: NewJob) -> Job:
@@ -63,3 +68,11 @@ class OutputFiles(Protocol):
         ...
 
     def path(self, relative: str) -> Path: ...
+
+    def owned_files(self) -> list[str]:
+        """Every file in OUTPUT_DIR named the way Scheduled Runs name theirs; nothing else."""
+        ...
+
+    def remove_empty_folders(self) -> None:
+        """Remove Definition folders with nothing left in them."""
+        ...

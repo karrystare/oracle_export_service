@@ -9,14 +9,17 @@ from datetime import UTC, datetime
 
 from export_service.adapters.sqlite.database import Database
 from export_service.adapters.sqlite.jobs import SqliteJobRepository, insert_job
-from export_service.domain.jobs import Job, LatestOutput, OutputKind
+from export_service.domain.jobs import Job, JobStatus, LatestOutput, OutputKind
 from export_service.domain.schedules import Schedule
 from export_service.ports.jobs import NewJob
 
 _SELECT = """
-    SELECT s.*, COALESCE(a.display_name, a.username) AS updated_by_name
+    SELECT s.*, COALESCE(a.display_name, a.username) AS updated_by_name, d.name AS definition_name,
+           j.status AS last_job_status
     FROM schedules s
     LEFT JOIN accounts a ON a.id = s.updated_by
+    LEFT JOIN definitions d ON d.id = s.definition_id
+    LEFT JOIN jobs j ON j.id = s.last_job_id
 """
 
 
@@ -68,12 +71,18 @@ class SqliteScheduleRepository:
                     conn.execute("ROLLBACK")
                     return None
                 job_id = insert_job(conn, job)
-                conn.execute("UPDATE schedules SET last_job_id = ? WHERE id = ?", (job_id, schedule_id))
+                if job.status is JobStatus.QUEUED:  # last_job_id is the last run that started; a skip isn't one
+                    conn.execute("UPDATE schedules SET last_job_id = ? WHERE id = ?", (job_id, schedule_id))
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
         return self._jobs.get(job_id)
+
+    def switch_off(self, definition_id: int) -> None:
+        with closing(self._db.connect()) as conn, conn:
+            conn.execute("UPDATE schedules SET enabled = 0, next_run_at = NULL WHERE definition_id = ?",
+                         (definition_id,))
 
     def record_run(self, schedule_id: int, job: NewJob) -> Job:
         with closing(self._db.connect()) as conn:
@@ -105,6 +114,8 @@ def _schedule(row: sqlite3.Row) -> Schedule:
         updated_by=row["updated_by"],
         updated_at=datetime.fromisoformat(row["updated_at"]),
         updated_by_name=row["updated_by_name"],
+        definition_name=row["definition_name"],
+        last_job_status=JobStatus(row["last_job_status"]) if row["last_job_status"] else None,
     )
 
 
