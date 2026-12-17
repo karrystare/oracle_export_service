@@ -16,8 +16,8 @@ from export_service.domain.accounts import Role
 from export_service.domain.definitions import DefinitionDraft, TemplateFile
 from export_service.domain.jobs import JobStage
 from export_service.main import create_app
-from export_service.ports.jobs import RowsFetched, StageReached, WorkerFailed, WorkerStarted
-from export_service.domain.jobs import JobStatus
+from export_service.domain.jobs import JobStatus, OutputKind
+from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerFailed, WorkerStarted
 
 
 def draft(**changes) -> DefinitionDraft:
@@ -255,3 +255,28 @@ def test_an_export_end_to_end_in_a_real_worker_process(var_dir, clock):
         job = container.jobs.get(admin, job_id)
         assert (job.rows, job.columns, job.fetch_method) == (25, 5, "fake")
         assert job.worker_pid and job.xlsx_bytes == len(excel.content)
+
+
+def test_a_long_export_shows_which_sheet_is_being_filled(client, container, admin, job_runner):
+    definition = container.definitions.create(admin, draft(rows_per_sheet=300))
+    act_as(client, container, admin)
+    job_id = job_id_from(run(client, definition))
+    job_runner.emit(WorkerStarted(job_id, pid=1, running_jobs=1))
+    job_runner.emit(RowsFetched(job_id, rows=1000, columns=4, fetch_ms=5, fetch_method="fake"))
+
+    job_runner.emit(StageReached(job_id, JobStage.BUILDING_EXCEL, 400))
+
+    assert "sheet 2 of 4 · row 400 of 1,000" in text(client.get(f"/jobs/{job_id}/progress"))
+
+
+def test_the_job_page_says_what_was_cleaned_for_excel(client, container, user, definition, job_runner):
+    act_as(client, container, user)
+    job_id = job_id_from(run(client, definition))
+
+    job_runner.emit(OutputBuilt(job_id, OutputKind.XLSX, size=5, build_ms=1, data=b"xlsx!", sheets=1,
+                                cleaning_counts={"timezone": 2, "illegal_characters": 1, "long_text": 1}))
+
+    page = text(client.get(f"/jobs/{job_id}/progress"))
+    assert "2 values converted to UTC" in page
+    assert "1 value had illegal characters removed" in page
+    assert "1 value cut to 32,767 characters" in page
