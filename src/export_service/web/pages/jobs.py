@@ -143,7 +143,10 @@ def _job_context(container: Container, account: Account, job_id: int) -> dict:
     # A Worker that is still starting up is shown on the Queued step.
     current = JobStage.QUEUED if job.stage is JobStage.STARTING else job.stage
     outputs = []
-    if job.status is JobStatus.SUCCEEDED and job.kind is not JobKind.RAMP_STEP:
+    latest = None
+    if job.status is JobStatus.SUCCEEDED and job.kind is JobKind.SCHEDULED:
+        latest = container.latest_outputs.latest(job.definition_id)
+    elif job.status is JobStatus.SUCCEEDED and job.kind is not JobKind.RAMP_STEP:
         outputs = [(kind, container.jobs.output(account, job.id, kind) is not None) for kind in _wanted_outputs(job)]
     return {
         "account": account,
@@ -153,6 +156,9 @@ def _job_context(container: Container, account: Account, job_id: int) -> dict:
         "current_index": stages.index(current) if current in stages else 0,
         "outputs": outputs,
         "expired": bool(outputs) and not any(available for _, available in outputs),
+        # A Scheduled Run's files are its Definition's Latest Output, until a later run replaces them.
+        "latest": latest,
+        "latest_is_this_run": bool(latest) and any(output.job_id == job.id for output in latest.values()),
         # Jobs queue behind a Ramp Test's steps: say so, rather than leave them wondering.
         "held_by_ramp": (container.ramps.active()
                          if job.status is JobStatus.QUEUED and job.kind is not JobKind.RAMP_STEP else None),

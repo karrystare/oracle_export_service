@@ -37,6 +37,17 @@ An Admin opens **Ramp test** on a Definition, sets the Parameters, the row count
   - If narrowing can't finish (a step fails twice, a cancel, a restart), the range found so far stands and the result says "Narrowing incomplete".
 - The result page, which every approved Account can open, has a chart of Peak Memory against rows, a table of every step and what was tested. **Print / save as PDF** gives a clean document. Tests run on made-up data (`DATA_SOURCE=fake`) are marked DEMO DATA, on screen and on paper.
 
+## Schedules and the Latest Output
+
+An Admin gives a Definition a **Schedule** in its editor: a 5-field cron expression and a value for each Parameter. The editor shows the next three run times and the values the next run will use.
+
+- Cron expressions are read in `SCHEDULE_TIMEZONE` (default: this server's zone). `0 2 * * *` is every day at 02:00; `30 6 * * mon-fri` is weekdays at 06:30.
+- A Parameter value is fixed text, or a date worked out when the run starts: `{today}`, `{yesterday}`, `{month_start}`, `{prev_month}`. Each takes an optional strftime format, like `{prev_month:%Y-%m}` (default `%Y-%m-%d`). Text and dates mix: `GL_{prev_month:%Y%m}`.
+- Every `SCHEDULE_POLL_SECONDS` (default 30) the poller starts a **Scheduled Run** for each Schedule that is due, then moves the Schedule on to its next time. A due time is claimed once, so a run is never started twice. **Run schedule now** on the Definitions list starts one at once and leaves the next time alone.
+- A Scheduled Run takes its own Snapshot of the Definition and writes its Outputs into `OUTPUT_DIR\<definition id>\`. Only when every Output is written does it become the Definition's **Latest Output**, and the files of the run before are deleted. A failed run leaves the previous Latest Output in place.
+- Every approved Account sees Scheduled Runs and downloads the Latest Output from the Definitions list. The file is named after the Definition and when it was produced, like `GL_2026-12-18_0200.xlsx`.
+- Copying a Definition doesn't copy its Schedule.
+
 ## Memory and how a Job can fail
 
 Each Job runs in its own Worker process, so a Job that runs out of memory takes down only its Worker, never the service.

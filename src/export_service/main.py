@@ -16,7 +16,7 @@ from export_service.observability.request_context import RequestIdMiddleware
 from export_service.web import health
 from export_service.web.api import me
 from export_service.web.errors import install_access_handlers
-from export_service.web.pages import auth, dashboard, definitions, jobs, ramp, users
+from export_service.web.pages import auth, dashboard, definitions, jobs, ramp, schedules, users
 from export_service.web.templating import STATIC_DIR
 
 logger = logging.getLogger("export_service")
@@ -41,6 +41,7 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
             container.jobs.recover_after_restart()
             container.ramps.recover_after_restart()
             container.jobs.start()
+            container.schedule_poller.start()
             logger.info(
                 "service started",
                 extra={"var_dir": str(container.paths.var_dir), "schema_version": schema_version},
@@ -52,6 +53,7 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
                 )
             yield
             logger.info("service stopping")
+            container.schedule_poller.stop()
             container.jobs.stop()
         finally:
             logging_handle.close()
@@ -71,5 +73,6 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
     app.include_router(definitions.router)
     app.include_router(jobs.router)
     app.include_router(ramp.router)
+    app.include_router(schedules.router)
     app.include_router(me.router)
     return app

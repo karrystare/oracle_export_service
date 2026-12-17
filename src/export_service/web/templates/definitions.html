@@ -35,7 +35,12 @@
         </span>{% if last.rows is not none %}<div class="muted small">{{ "{:,}".format(last.rows) }} rows</div>{% endif %}
         {%- else %}<span class="muted">never run</span>{% endif %}</td>
       <td class="muted">—</td>
-      <td class="muted">—</td>
+      {% set schedule = schedules.get(d.id) %}{% set outputs = latest.get(d.id, {}) %}
+      <td>{% if outputs %}
+          {%- for output in outputs.values() | sort(attribute="kind.value", reverse=true) %}<a href="/definitions/{{ d.id }}/latest/{{ output.kind.value }}">{{ "Excel" if output.kind.value == "xlsx" else "JSON" }}</a>{{ " · " if not loop.last }}{% endfor %}
+          <div class="muted small">{{ local_time(outputs.values() | map(attribute="produced_at") | max) }}</div>
+        {%- elif schedule %}<span class="muted">none yet</span>{% else %}<span class="muted">—</span>{% endif %}
+        {%- if schedule %}<div class="muted small">{% if schedule.enabled %}next {{ local_time(schedule.next_run_at) }}{% else %}Schedule off{% endif %}</div>{% endif %}</td>
       <td>{{ d.updated_by_name or "" }}<div class="muted small">{{ d.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC</div></td>
       <td>
         <div class="actions">
@@ -45,6 +50,8 @@
           <a href="/definitions/{{ d.id }}/copy">Copy</a>
           <a href="/definitions/{{ d.id }}/ramp-test">Ramp test</a>
           <a class="danger-link" href="/definitions/{{ d.id }}/delete">Delete</a>
+          {% if schedule %}<form method="post" action="/definitions/{{ d.id }}/schedule/run-now">
+            <button type="submit" class="link">Run schedule now</button></form>{% endif %}
           {% endif %}
         </div>
       </td>

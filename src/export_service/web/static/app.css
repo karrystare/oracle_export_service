@@ -38,6 +38,8 @@ table.list th { color: var(--muted); font-weight: 600; font-size: .8rem; }
 .actions select { padding: .3rem; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 button.danger { background: transparent; color: var(--error); border: 1px solid var(--error); }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+ul.compact { margin: .2rem 0 .8rem; padding-left: 1.2rem; }
 .notice { padding: .7rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
 .notice.error { background: #fdecea; }
 .page-head { display: flex; align-items: center; justify-content: space-between; }

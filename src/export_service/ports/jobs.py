@@ -104,6 +104,9 @@ class NewJob:
     ramp_test_id: int | None = None
     ramp_step_no: int | None = None
     retry_of_job_id: int | None = None
+    schedule_id: int | None = None
+    is_catch_up: bool = False
+    schedule_edited_by: int | None = None
 
 
 class JobRepository(Protocol):

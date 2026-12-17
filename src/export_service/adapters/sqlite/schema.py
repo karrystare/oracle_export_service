@@ -168,4 +168,36 @@ MIGRATIONS: list[Migration] = [
         );
         """,
     ),
+    Migration(
+        8,
+        """
+        -- Schedules: at most one per Definition. The poller starts a Scheduled Run when next_run_at is due.
+        CREATE TABLE schedules (
+            id            INTEGER PRIMARY KEY,
+            definition_id INTEGER NOT NULL UNIQUE REFERENCES definitions (id),
+            cron_expr     TEXT    NOT NULL,
+            enabled       INTEGER NOT NULL DEFAULT 0,
+            param_values  TEXT    NOT NULL,
+            next_run_at   TEXT,
+            last_job_id   INTEGER REFERENCES jobs (id),
+            updated_by    INTEGER REFERENCES accounts (id),
+            updated_at    TEXT    NOT NULL
+        );
+        CREATE INDEX schedules_due ON schedules (enabled, next_run_at);
+        -- The newest Scheduled Run Output per Definition and type: a file under OUTPUT_DIR (ADR 0004).
+        CREATE TABLE latest_outputs (
+            definition_id INTEGER NOT NULL REFERENCES definitions (id),
+            output_type   TEXT    NOT NULL,
+            file_path     TEXT    NOT NULL,
+            size_bytes    INTEGER NOT NULL,
+            sha256        TEXT    NOT NULL,
+            job_id        INTEGER NOT NULL REFERENCES jobs (id),
+            produced_at   TEXT    NOT NULL,
+            PRIMARY KEY (definition_id, output_type)
+        );
+        ALTER TABLE jobs ADD COLUMN schedule_id INTEGER REFERENCES schedules (id);
+        ALTER TABLE jobs ADD COLUMN is_catch_up INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN schedule_edited_by INTEGER REFERENCES accounts (id);
+        """,
+    ),
 ]

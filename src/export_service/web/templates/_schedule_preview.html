@@ -1,0 +1,17 @@
+{# The Schedule's next run times and the values the next run binds; the editor refreshes it as you type. #}
+<div id="schedule-preview" class="schedule-preview">
+  {% if preview_error %}
+    <p class="field-error">{{ preview_error }}</p>
+  {% elif preview %}
+    <p class="muted small">Next runs ({{ zone }}):</p>
+    <ul class="compact">
+      {% for time in preview.times %}<li>{{ time.strftime("%Y-%m-%d %H:%M") }}</li>{% endfor %}
+    </ul>
+    {% if preview.values %}
+      <p class="muted small">The next run binds:</p>
+      <ul class="compact">
+        {% for name, value in preview.values.items() %}<li><code>{{ name }}</code> = {{ value }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+</div>
