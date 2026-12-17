@@ -84,3 +84,11 @@ def test_ldap_settings_must_say_how_to_find_people(var_dir, ldap):
 )
 def test_either_ldap_login_method_is_accepted(var_dir, ldap):
     assert make_settings(var_dir, auth_backend="ldap", ldap_url="ldap://dc.corp", **ldap).auth_backend == "ldap"
+
+
+def test_the_schedule_time_zone_must_be_a_real_one(var_dir):
+    with pytest.raises(ValueError, match="isn't a time zone"):
+        make_settings(var_dir, schedule_timezone="Mars/Olympus_Mons")
+
+    assert str(make_settings(var_dir, schedule_timezone="Asia/Bangkok").schedule_zone) == "Asia/Bangkok"
+    assert make_settings(var_dir).schedule_zone is not None, "blank means this server's own zone"

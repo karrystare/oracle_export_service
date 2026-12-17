@@ -13,6 +13,7 @@ from export_service.domain.definitions import DEFAULT_ROWS_PER_SHEET, Definition
 from export_service.services.definitions import TEMPLATE_MAX_BYTES, DefinitionInvalid
 from export_service.web.deps import admin_account, current_account, get_container
 from export_service.web.downloads import attachment
+from export_service.web.schedule_view import local_time, schedule_section
 from export_service.web.templating import templates
 
 router = APIRouter(prefix="/definitions")
@@ -36,6 +37,10 @@ def definitions_list(
             "connection": connection,
             "connections": container.definitions.connection_names,
             "last_runs": container.jobs.last_runs(),
+            "schedules": container.schedules.by_definition(),
+            "latest": container.latest_outputs.all(),
+            "local_time": local_time(container),
+            "schedule_zone": str(container.schedules.zone),
         },
     )
 
@@ -110,7 +115,25 @@ def edit_definition(
     container: Container = Depends(get_container),
 ) -> HTMLResponse:
     definition = _found(container.definitions.get(definition_id))
-    draft = DefinitionDraft(
+    return render_editor(request, container, account, definition, schedule_section(container, definition))
+
+
+def render_editor(request: Request, container: Container, account: Account, definition, schedule: dict) -> HTMLResponse:
+    """The editor for a stored Definition, with its Schedule section; a 400 if that section shows an error."""
+    return _editor(
+        request,
+        container,
+        account,
+        _stored_draft(definition),
+        action=f"/definitions/{definition.id}",
+        title=f"Edit {definition.name}",
+        template_source=definition.id,
+        schedule=schedule,
+    )
+
+
+def _stored_draft(definition) -> DefinitionDraft:
+    return DefinitionDraft(
         name=definition.name,
         description=definition.description,
         connection_name=definition.connection_name,
@@ -122,15 +145,6 @@ def edit_definition(
         start_cell=definition.start_cell,
         write_headers=definition.write_headers,
         rows_per_sheet=definition.rows_per_sheet,
-    )
-    return _editor(
-        request,
-        container,
-        account,
-        draft,
-        action=f"/definitions/{definition_id}",
-        title=f"Edit {definition.name}",
-        template_source=definition_id,
     )
 
 
@@ -155,6 +169,7 @@ async def update_definition(
             title=f"Edit {definition.name}",
             template_source=definition_id,
             errors=invalid.errors,
+            schedule=schedule_section(container, definition),
         )
     return RedirectResponse("/definitions", status_code=303)
 
@@ -243,8 +258,12 @@ def _editor(
     title: str,
     template_source: int | None = None,
     errors: dict[str, str] | None = None,
+    schedule: dict | None = None,
 ) -> HTMLResponse:
-    """The editor page. The sheet dropdown comes from the stored Template, if there is one."""
+    """The editor page. The sheet dropdown comes from the stored Template, if there is one.
+
+    The Schedule section belongs to a stored Definition only: a new one or a copy has none yet.
+    """
     source = draft.copy_template_from or template_source
     stored = container.definitions.template(source) if source else None
     sheets: list[str] = []
@@ -271,8 +290,9 @@ def _editor(
             "uploaded_template": draft.template.filename if draft.template else None,
             "parameters": sql_parameters(draft.sql_text),
             "default_rows_per_sheet": DEFAULT_ROWS_PER_SHEET,
+            "schedule": schedule,
         },
-        status_code=400 if errors else 200,
+        status_code=400 if errors or (schedule and schedule["error"]) else 200,
     )
 
 

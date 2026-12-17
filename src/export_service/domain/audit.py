@@ -20,6 +20,8 @@ class AuditAction(StrEnum):
     JOB_CANCELLED = "job_cancelled"
     RAMP_TEST_STARTED = "ramp_test_started"
     RAMP_TEST_NARROWED = "ramp_test_narrowed"
+    SCHEDULE_CHANGED = "schedule_changed"
+    SCHEDULE_RUN_NOW = "schedule_run_now"
 
 
 @dataclass(frozen=True)

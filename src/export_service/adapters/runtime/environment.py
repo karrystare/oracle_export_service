@@ -16,11 +16,11 @@ class RuntimePaths:
     database_file: Path
 
     @classmethod
-    def under(cls, var_dir: Path) -> "RuntimePaths":
+    def under(cls, var_dir: Path, outputs_dir: Path | None = None) -> "RuntimePaths":
         var_dir = var_dir.resolve()
         return cls(
             var_dir=var_dir,
-            outputs_dir=var_dir / "outputs",
+            outputs_dir=outputs_dir.resolve() if outputs_dir else var_dir / "outputs",
             logs_dir=var_dir / "logs",
             tmp_dir=var_dir / "tmp",
             database_file=var_dir / "app.db",

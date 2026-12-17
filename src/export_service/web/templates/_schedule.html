@@ -1,0 +1,29 @@
+{# The editor's Schedule section: its own form, saved apart from the Definition. #}
+<section class="card" id="schedule">
+  <h2>Schedule</h2>
+  {% if schedule is none %}
+    <p class="muted">Save the Definition first, then give it a Schedule here. A copy starts without one.</p>
+  {% else %}
+  {% if schedule.error %}<p class="notice error" role="alert">{{ schedule.error }}</p>{% endif %}
+  <form method="post" action="/definitions/{{ schedule.definition_id }}/schedule"
+        hx-post="/definitions/{{ schedule.definition_id }}/schedule/preview" hx-trigger="input delay:500ms"
+        hx-target="#schedule-preview" hx-swap="outerHTML">
+    <label class="inline"><input type="checkbox" name="enabled"{% if schedule.form.enabled %} checked{% endif %}> Run on this Schedule</label>
+    <label>Cron expression <input name="cron_expr" value="{{ schedule.form.cron_expr }}" placeholder="0 2 * * *" autocomplete="off" size="20"></label>
+    <p class="muted small field-hint">Five fields: minute, hour, day of month, month, day of week, read in {{ schedule.zone }}.
+      <code>0 2 * * *</code> is every day at 02:00; <code>30 6 * * mon-fri</code> is weekdays at 06:30.</p>
+    {% for name in schedule.parameters %}
+      <label>{{ name }} <input name="value:{{ name }}" value="{{ schedule.form.param_values.get(name, '') }}" autocomplete="off"></label>
+    {% endfor %}
+    {% if schedule.parameters %}
+      <p class="muted small field-hint">Fixed text, or a date worked out when the run starts:
+        <code>{today:%Y-%m-%d}</code>, <code>{yesterday:%Y-%m-%d}</code>, <code>{month_start:%Y-%m-%d}</code>,
+        <code>{prev_month:%Y-%m}</code>. Text and dates mix, like <code>GL_{prev_month:%Y%m}</code>.</p>
+    {% endif %}
+    {% with preview=schedule.preview, preview_error=schedule.preview_error, zone=schedule.zone %}{% include "_schedule_preview.html" %}{% endwith %}
+    <div class="actions">
+      <button type="submit">Save schedule</button>
+    </div>
+  </form>
+  {% endif %}
+</section>

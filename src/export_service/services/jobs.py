@@ -169,6 +169,13 @@ class JobService:
         )
         return job
 
+    def submit_scheduled(self, job: Job, template: bytes | None, output_dir: str) -> None:
+        """Queue a Scheduled Run already in the Job Log. Its Outputs go to output_dir, not back here."""
+        logger.info("scheduled run queued", extra={"job_id": job.id, "definition_id": job.definition_id,
+                                                   "schedule_id": job.schedule_id})
+        self._runner.submit(ExportRequest(job.id, job.snapshot, job.params, template, keep_outputs=False,
+                                          memory_cap_bytes=job.memory_cap_bytes, output_dir=output_dir))
+
     def run_ramp_step(self, ramp, step_no: int, rows: int, template: bytes | None,
                       retry_of_job_id: int | None = None) -> Job:
         """One Ramp Step: the Ramp Test's Snapshot, Parameters and Memory Cap, limited to rows.

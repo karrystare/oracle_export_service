@@ -36,6 +36,19 @@
     <p class="notice error" data-status="{{ job.status.value }}"><strong>{{ status_labels[job.status.value] }}.</strong> {{ job.error_message or "" }}</p>
   {% endif %}
 
+  {% if latest is not none %}
+    {% if latest %}
+      {% if not latest_is_this_run %}<p class="notice">A later Scheduled Run replaced this run's files. These are the latest:</p>{% endif %}
+      <div class="actions">
+        {% for output in latest.values() | sort(attribute="kind.value", reverse=true) %}
+          <a class="button" href="/definitions/{{ job.definition_id }}/latest/{{ output.kind.value }}">Download {{ "Excel" if output.kind.value == "xlsx" else "JSON" }}</a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="notice">This run's files are gone.</p>
+    {% endif %}
+  {% endif %}
+
   {% if outputs %}
     {% if expired %}
       <p class="notice">This result expired; run again.

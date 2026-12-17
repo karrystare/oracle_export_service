@@ -9,7 +9,9 @@ from export_service.adapters.excel.template_inspector import OpenpyxlTemplateIns
 from export_service.adapters.fakes.authenticator import FakeAuthenticator
 from export_service.adapters.ldap.authenticator import LdapAuthenticator, LdapConfig
 from export_service.adapters.runtime.clock import SystemClock
+from export_service.adapters.files.output_files import LocalOutputFiles
 from export_service.adapters.runtime.environment import RuntimePaths
+from export_service.adapters.runtime.poller import Poller
 from export_service.adapters.runtime.process_runner import ProcessJobRunner
 from export_service.adapters.runtime.result_store import InMemoryResultStore
 from export_service.adapters.runtime.system_monitor import PsutilSystemMonitor
@@ -20,6 +22,7 @@ from export_service.adapters.sqlite.database import Database
 from export_service.adapters.sqlite.definitions import SqliteDefinitionRepository
 from export_service.adapters.sqlite.jobs import SqliteJobRepository
 from export_service.adapters.sqlite.ramp import SqliteRampTestRepository
+from export_service.adapters.sqlite.schedules import SqliteLatestOutputRepository, SqliteScheduleRepository
 from export_service.config import Settings
 from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
@@ -33,8 +36,10 @@ from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
 from export_service.services.definitions import DefinitionService
 from export_service.services.jobs import JobService
+from export_service.services.latest_outputs import LatestOutputService
 from export_service.services.ramp import RampService
 from export_service.services.readiness import ReadinessService
+from export_service.services.schedules import ScheduleService
 from export_service.web.session import SessionCookies
 from export_service.worker.config import WorkerConfig
 from export_service.worker.main import run_in_child
@@ -56,6 +61,9 @@ class Container:
     definitions: DefinitionService
     jobs: JobService
     ramps: RampService
+    latest_outputs: LatestOutputService
+    schedules: ScheduleService
+    schedule_poller: Poller
     sessions: SessionCookies
     readiness: ReadinessService
 
@@ -76,7 +84,7 @@ def build_container(
     clock = clock or SystemClock()
     monitor = monitor or PsutilSystemMonitor()
     authenticator = authenticator or _authenticator(settings)
-    paths = RuntimePaths.under(settings.var_dir)
+    paths = RuntimePaths.under(settings.var_dir, settings.output_dir)
     database = Database(paths.database_file)
     accounts = SqliteAccountRepository(database)
     audit = SqliteAuditLog(database)
@@ -95,6 +103,10 @@ def build_container(
         memory_reserve=settings.memory_reserve,
         shutdown_grace_seconds=settings.shutdown_grace_seconds,
     )
+    latest_outputs = LatestOutputService(SqliteLatestOutputRepository(database), LocalOutputFiles(paths.outputs_dir),
+                                         job_log, jobs)
+    schedules = ScheduleService(SqliteScheduleRepository(database), definition_store, jobs, latest_outputs, audit,
+                                clock, settings.schedule_zone)
     initial_password = settings.local_admin_initial_password
     return Container(
         settings=settings,
@@ -132,6 +144,9 @@ def build_container(
             is_demo=settings.data_source == "fake",
             narrow_resolution=settings.narrow_resolution,
         ),
+        latest_outputs=latest_outputs,
+        schedules=schedules,
+        schedule_poller=Poller(schedules.poll, settings.schedule_poll_seconds, "schedule-poller"),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),
             ttl=timedelta(minutes=settings.session_ttl_minutes),

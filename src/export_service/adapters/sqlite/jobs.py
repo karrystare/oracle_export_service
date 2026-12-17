@@ -27,21 +27,28 @@ _UPDATABLE = {
 }
 
 
+def insert_job(conn: sqlite3.Connection, job: NewJob) -> int:
+    """Insert a queued Job on this connection, so a caller can make it part of a bigger transaction."""
+    cursor = conn.execute(
+        "INSERT INTO jobs (kind, definition_id, definition_snapshot, params, requested_by, row_limit, "
+        "memory_cap_bytes, ramp_test_id, ramp_step_no, retry_of_job_id, schedule_id, is_catch_up, "
+        "schedule_edited_by, status, stage, queued_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (job.kind.value, job.definition_id, job.snapshot_json, job.params_json, job.requested_by,
+         job.row_limit, job.memory_cap_bytes, job.ramp_test_id, job.ramp_step_no, job.retry_of_job_id,
+         job.schedule_id, int(job.is_catch_up), job.schedule_edited_by,
+         JobStatus.QUEUED.value, JobStage.QUEUED.value, job.queued_at.isoformat()),
+    )
+    return cursor.lastrowid
+
+
 class SqliteJobRepository:
     def __init__(self, database: Database) -> None:
         self._db = database
 
     def add(self, job: NewJob) -> Job:
         with closing(self._db.connect()) as conn:
-            cursor = conn.execute(
-                "INSERT INTO jobs (kind, definition_id, definition_snapshot, params, requested_by, row_limit, "
-                "memory_cap_bytes, ramp_test_id, ramp_step_no, retry_of_job_id, status, stage, queued_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (job.kind.value, job.definition_id, job.snapshot_json, job.params_json, job.requested_by,
-                 job.row_limit, job.memory_cap_bytes, job.ramp_test_id, job.ramp_step_no, job.retry_of_job_id,
-                 JobStatus.QUEUED.value, JobStage.QUEUED.value, job.queued_at.isoformat()),
-            )
-            job_id = cursor.lastrowid
+            job_id = insert_job(conn, job)
         return self.get(job_id)
 
     def get(self, job_id: int) -> Job | None:
@@ -151,6 +158,9 @@ def _job(row: sqlite3.Row) -> Job:
         ramp_test_id=row["ramp_test_id"],
         ramp_step_no=row["ramp_step_no"],
         retry_of_job_id=row["retry_of_job_id"],
+        schedule_id=row["schedule_id"],
+        is_catch_up=bool(row["is_catch_up"]),
+        schedule_edited_by=row["schedule_edited_by"],
         requested_by_name=row["requested_by_name"],
         definition_deleted=bool(row["definition_deleted"]),
         cleaning_counts=json.loads(row["cleaning_counts"]) if row["cleaning_counts"] else {},
