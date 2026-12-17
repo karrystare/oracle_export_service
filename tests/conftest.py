@@ -9,12 +9,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from export_service.adapters.fakes.authenticator import FakeAuthenticator
+from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.clock import FakeClock
+from export_service.adapters.fakes.data_source import FakeDataSource
+from export_service.adapters.json.writer import PandasJsonWriter
 from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
 from export_service.config import Settings
 from export_service.container import build_container
 from export_service.domain.accounts import AccountSource, AccountStatus, NewAccount
+from export_service.domain.jobs import ExportRequest
 from export_service.main import create_app
+from export_service.ports.jobs import WorkerStarted
+from export_service.worker.export import run_export
 
 _TEMP_VARS = ("TEMP", "TMP", "TMPDIR")
 
@@ -86,9 +92,44 @@ def directory():
 CHEAP_HASHER = Argon2PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
 
 
+class InlineJobRunner:
+    """Runs Jobs in the test's own thread, when the test says so: the real Export code, made-up rows.
+
+    emit() lets a test play the Worker's part event by event instead.
+    """
+
+    def __init__(self, rows: int = 3, columns: int = 4) -> None:
+        self.source = FakeDataSource(rows=rows, columns=columns)
+        self.pending: list[ExportRequest] = []
+        self._on_event = None
+
+    def start(self, on_event) -> None:
+        self._on_event = on_event
+
+    def submit(self, request: ExportRequest) -> None:
+        self.pending.append(request)
+
+    def stop(self) -> None:
+        pass
+
+    def emit(self, event) -> None:
+        self._on_event(event)
+
+    def run_all(self) -> None:
+        while self.pending:
+            request = self.pending.pop(0)
+            self.emit(WorkerStarted(request.job_id, pid=os.getpid(), running_jobs=1))
+            run_export(request, self.source, OpenpyxlExcelWriter(), PandasJsonWriter(), self.emit, 0)
+
+
 @pytest.fixture
-def container(settings, clock, directory):
-    return build_container(settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER)
+def job_runner():
+    return InlineJobRunner()
+
+
+@pytest.fixture
+def container(settings, clock, directory, job_runner):
+    return build_container(settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER, job_runner=job_runner)
 
 
 @pytest.fixture

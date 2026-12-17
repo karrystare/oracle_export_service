@@ -12,6 +12,7 @@ from export_service.domain.accounts import Account
 from export_service.domain.definitions import DEFAULT_ROWS_PER_SHEET, DefinitionDraft, TemplateFile, sql_parameters
 from export_service.services.definitions import TEMPLATE_MAX_BYTES, DefinitionInvalid
 from export_service.web.deps import admin_account, current_account, get_container
+from export_service.web.downloads import attachment
 from export_service.web.templating import templates
 
 router = APIRouter(prefix="/definitions")
@@ -34,6 +35,7 @@ def definitions_list(
             "q": q,
             "connection": connection,
             "connections": container.definitions.connection_names,
+            "last_runs": container.jobs.last_runs(),
         },
     )
 
@@ -182,7 +184,7 @@ def download_template(
     return Response(
         template.data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{_safe_filename(template.filename)}"'},
+        headers={"Content-Disposition": attachment(template.filename)},
     )
 
 
@@ -286,6 +288,3 @@ def _whole_number(value) -> int:
     except ValueError:
         return 0
 
-
-def _safe_filename(name: str) -> str:
-    return "".join(ch for ch in name if ch.isalnum() or ch in " ._-()") or "template.xlsx"

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Run {{ definition.name }} · Oracle Export Service{% endblock %}
+{% block nav %}{% with active="/definitions" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+{% block content %}
+<h1>Run {{ definition.name }}</h1>
+{% if definition.description %}<p class="muted">{{ definition.description }}</p>{% endif %}
+
+<form class="card narrow" method="post" action="/definitions/{{ definition.id }}/run">
+  <dl class="facts">
+    <dt>Connection</dt><dd>{{ definition.connection_name }}</dd>
+    <dt>Outputs</dt><dd>{{ definition.outputs | join(", ") }}</dd>
+    {% if definition.output_xlsx %}<dt>Template</dt><dd>{{ definition.template_filename }} · {{ definition.target_sheet }}!{{ definition.start_cell }}</dd>{% endif %}
+  </dl>
+  {% for name in definition.parameters %}
+    <label>{{ name }} <input name="param:{{ name }}" autocomplete="off"></label>
+  {% else %}
+    <p class="muted">This Definition has no Parameters.</p>
+  {% endfor %}
+  {% if definition.parameters %}<p class="muted small">Values are passed to Oracle as text.</p>{% endif %}
+  <div class="actions">
+    <button type="submit">Run</button>
+    <a href="/definitions">Cancel</a>
+  </div>
+</form>
+{% endblock %}

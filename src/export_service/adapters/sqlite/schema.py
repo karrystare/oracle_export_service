@@ -70,4 +70,47 @@ MIGRATIONS: list[Migration] = [
         CREATE UNIQUE INDEX definitions_live_name ON definitions (name) WHERE deleted_at IS NULL;
         """,
     ),
+    Migration(
+        4,
+        """
+        -- The Job Log. Columns for Schedules and Ramp Tests arrive with their tickets.
+        CREATE TABLE jobs (
+            id                       INTEGER PRIMARY KEY,
+            kind                     TEXT    NOT NULL,
+            definition_id            INTEGER NOT NULL REFERENCES definitions (id),
+            definition_snapshot      TEXT    NOT NULL,
+            params                   TEXT    NOT NULL,
+            requested_by             INTEGER REFERENCES accounts (id),
+            row_limit                INTEGER,
+            status                   TEXT    NOT NULL,
+            stage                    TEXT    NOT NULL,
+            error_type               TEXT,
+            error_message            TEXT,
+            queued_at                TEXT    NOT NULL,
+            started_at               TEXT,
+            finished_at              TEXT,
+            "rows"                   INTEGER,
+            "columns"                INTEGER,
+            sheets                   INTEGER,
+            fetch_ms                 INTEGER,
+            xlsx_ms                  INTEGER,
+            json_ms                  INTEGER,
+            peak_rss_bytes           INTEGER,
+            memory_cap_bytes         INTEGER,
+            rows_done_at_failure     INTEGER,
+            xlsx_bytes               INTEGER,
+            json_bytes               INTEGER,
+            host_total_mem           INTEGER,
+            host_avail_mem_at_start  INTEGER,
+            concurrent_jobs_at_start INTEGER,
+            worker_pid               INTEGER,
+            fetch_method             TEXT,
+            cleaning_counts          TEXT,
+            retry_of_job_id          INTEGER REFERENCES jobs (id)
+        );
+        CREATE INDEX jobs_definition ON jobs (definition_id, id);
+        CREATE INDEX jobs_requested_by ON jobs (requested_by, id);
+        CREATE INDEX jobs_status ON jobs (status);
+        """,
+    ),
 ]
