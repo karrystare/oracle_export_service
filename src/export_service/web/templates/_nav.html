@@ -11,7 +11,9 @@
   {% for label, href, ready, admin_only in items %}
     {% if not admin_only or account.is_admin %}
       {% if ready %}
-        <a href="{{ href }}"{% if active == href %} aria-current="page"{% endif %}>{{ label }}</a>
+        <a href="{{ href }}"{% if active == href %} aria-current="page"{% endif %}>{{ label }}
+          {%- if href == "/users" and pending_count %} <span class="badge" data-pending-count="{{ pending_count }}" title="Access requests waiting">{{ pending_count }}</span>{% endif -%}
+        </a>
       {% else %}
         <span class="soon" title="Coming in a later ticket">{{ label }}</span>
       {% endif %}

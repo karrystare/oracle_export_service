@@ -17,6 +17,6 @@ uv run pytest
 .\run.bat
 ```
 
-Before the first run, copy `.env.example` to `.env` and fill in `APP_SECRET_KEY` and `LOCAL_ADMIN_INITIAL_PASSWORD`. Settings come from environment variables or that `.env` file, such as `PORT=8765`.
+Before the first run, copy `.env.example` to `.env` and fill in `APP_SECRET_KEY`, `LOCAL_ADMIN_INITIAL_PASSWORD` and the LDAP settings. To try it without LDAP, set `AUTH_BACKEND=fake`: anyone can then ask for access with the password `demo`, and the Local Admin approves them on the Users screen. Settings come from environment variables or that `.env` file, such as `PORT=8765`.
 
 `run.bat` starts the service on `http://127.0.0.1:8000`. Log in as the Local Admin (`admin` unless `LOCAL_ADMIN_USERNAME` says otherwise) with the initial password; you'll be asked to choose a new one straight away. Everything the service writes at runtime goes under `var\`, including its temp files.

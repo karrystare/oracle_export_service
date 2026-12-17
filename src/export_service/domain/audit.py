@@ -8,6 +8,12 @@ from enum import StrEnum
 class AuditAction(StrEnum):
     LOGIN_SUCCEEDED = "login_succeeded"
     LOGIN_FAILED = "login_failed"
+    ACCESS_REQUESTED = "access_requested"
+    ACCESS_APPROVED = "access_approved"
+    ACCESS_REJECTED = "access_rejected"
+    ROLE_CHANGED = "role_changed"
+    ACCOUNT_DISABLED = "account_disabled"
+    ACCOUNT_RE_ENABLED = "account_re_enabled"
 
 
 @dataclass(frozen=True)

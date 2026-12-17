@@ -1,7 +1,73 @@
 {% extends "base.html" %}
 {% block title %}Users · Oracle Export Service{% endblock %}
 {% block nav %}{% with active="/users" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+
+{% macro role_select(selected=None) -%}
+<select name="role" aria-label="Role" required>
+  {% for role in roles %}<option value="{{ role.value }}"{% if role == selected %} selected{% endif %}>{{ role.value | capitalize }}</option>{% endfor %}
+</select>
+{%- endmacro %}
+
+{% macro action(row, name, label, style="") -%}
+<form method="post" action="/users/{{ row.id }}/{{ name }}">
+  <input type="hidden" name="tab" value="{{ current.value }}">
+  {{ caller() if caller }}
+  <button type="submit"{% if style %} class="{{ style }}"{% endif %}>{{ label }}</button>
+</form>
+{%- endmacro %}
+
 {% block content %}
-<h1>Users</h1>
-<p class="muted">Access requests, approvals and role changes arrive with the LDAP login ticket.</p>
+<h1>Users and access requests</h1>
+{% if error %}<p class="notice error error" role="alert">{{ error }}</p>{% endif %}
+
+<nav class="tabs" aria-label="Account status">
+  {% for status, count in tabs %}
+  <a href="/users?tab={{ status.value }}"{% if status == current %} aria-current="page"{% endif %}>{{ status.value | capitalize }} ({{ count }})</a>
+  {% endfor %}
+</nav>
+
+{% if rows %}
+<table class="list">
+  <thead>
+    <tr><th>Name</th><th>Username</th><th>Email</th><th>Role</th>
+      <th>{% if current.value == "pending" %}Requested{% else %}Decided{% endif %}</th><th>Actions</th></tr>
+  </thead>
+  <tbody>
+  {% for row in rows %}
+    <tr data-username="{{ row.username }}">
+      <td>{{ row.name }}</td>
+      <td>{{ row.username }}</td>
+      <td>{{ row.email or "" }}</td>
+      <td>{{ row.role.value | capitalize if row.role else "—" }}</td>
+      <td>{% set when = row.requested_at if current.value == "pending" else row.decided_at %}{{ when.strftime("%Y-%m-%d %H:%M") ~ " UTC" if when else "" }}</td>
+      <td>
+        {% if row.is_local_admin %}
+          <span class="muted">Local Admin · can't be changed</span>
+        {% elif row.id == account.id %}
+          <span class="muted">You · ask another Admin</span>
+        {% else %}
+        <div class="actions">
+          {% if current.value in ("pending", "rejected") %}
+            {% call action(row, "approve", "Approve") %}{{ role_select("user") }}{% endcall %}
+          {% endif %}
+          {% if current.value == "pending" %}
+            {{ action(row, "reject", "Reject", "danger") }}
+          {% endif %}
+          {% if current.value == "approved" %}
+            {% call action(row, "role", "Change role", "secondary") %}{{ role_select(row.role) }}{% endcall %}
+            {{ action(row, "disable", "Disable", "danger") }}
+          {% endif %}
+          {% if current.value == "disabled" %}
+            {{ action(row, "re-enable", "Re-enable", "secondary") }}
+          {% endif %}
+        </div>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No {{ current.value }} accounts.</p>
+{% endif %}
 {% endblock %}

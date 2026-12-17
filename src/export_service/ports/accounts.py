@@ -17,4 +17,19 @@ class AccountRepository(Protocol):
 
     def record_login(self, account_id: int, at: datetime) -> None: ...
 
-    def set_access(self, account_id: int, status: AccountStatus, role: Role | None) -> None: ...
+    def set_access(
+        self,
+        account_id: int,
+        status: AccountStatus,
+        role: Role | None,
+        decided_by: int | None = None,
+        decided_at: datetime | None = None,
+    ) -> None: ...
+
+    def update_profile(self, account_id: int, display_name: str | None, email: str | None) -> None: ...
+
+    def with_status(self, status: AccountStatus) -> list[Account]:
+        """Accounts in this status, oldest first."""
+        ...
+
+    def count_with_status(self, status: AccountStatus) -> int: ...
