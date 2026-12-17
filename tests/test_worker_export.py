@@ -12,6 +12,7 @@ from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.data_source import FakeDataSource
 from export_service.adapters.json.writer import PandasJsonWriter
 from export_service.domain.jobs import DefinitionSnapshot, ExportRequest, JobStage, JobStatus, OutputKind
+from export_service.ports.building import SessionEnded
 from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerFailed, WorkerFinished
 from export_service.worker.export import run_export
 
@@ -141,3 +142,21 @@ def test_the_fake_source_makes_mixed_rows_up_to_the_row_limit():
     assert len(kinds) >= 3, kinds
     assert frame.isna().any().any()
     assert source.fetch("select anything", {}).shape == (50, 6)
+
+
+class SessionCuttingSource:
+    method = "read_sql"
+
+    def fetch(self, sql, params, row_limit=None):
+        raise SessionEnded(after_seconds=750, detail="ORA-02396: exceeded maximum idle time, please connect again")
+
+
+def test_oracle_cutting_the_session_fails_the_job_as_an_oracle_limit():
+    request = ExportRequest(job_id=7, snapshot=snapshot(), params={}, template=make_template())
+
+    failed = run(request, SessionCuttingSource())[-1]
+
+    assert (failed.status, failed.error_type) == (JobStatus.FAILED_ORACLE_LIMIT, "SessionEnded")
+    assert failed.message == (
+        "Oracle cut the session after 12.5 min of fetching (ORA-02396: exceeded maximum idle time, please connect again)."
+    )

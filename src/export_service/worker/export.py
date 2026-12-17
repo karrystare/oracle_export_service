@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 
 from export_service.domain.jobs import ExportRequest, JobStage, JobStatus, OutputKind
-from export_service.ports.building import DataSource, ExcelWriter, JsonWriter, Placement
+from export_service.ports.building import DataSource, ExcelWriter, JsonWriter, Placement, SessionEnded
 from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerEvent, WorkerFailed, WorkerFinished
 
 Report = Callable[[WorkerEvent], None]
@@ -25,6 +25,11 @@ def run_export(
     job_id = request.job_id
     try:
         _build(request, source, excel, json, report, progress_interval_seconds)
+    except SessionEnded as ended:
+        report(WorkerFailed(job_id, JobStatus.FAILED_ORACLE_LIMIT, "SessionEnded",
+                            f"Oracle cut the session after {ended.after_seconds / 60:,.1f} min of fetching "
+                            f"({ended.detail}).", peak_bytes=peak_memory()))
+        return
     except MemoryError:
         # The rows and Outputs were freed as the error unwound, so there's room to report it.
         report(WorkerFailed(job_id, JobStatus.FAILED_OOM, "MemoryError",

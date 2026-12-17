@@ -11,6 +11,15 @@ if TYPE_CHECKING:
 Progress = Callable[[int, int], None]
 
 
+class SessionEnded(Exception):
+    """The database ended the session part-way through the fetch (an Oracle limit, typically)."""
+
+    def __init__(self, after_seconds: float, detail: str) -> None:
+        super().__init__(detail)
+        self.after_seconds = after_seconds
+        self.detail = detail
+
+
 class DataSource(Protocol):
     method: str
 

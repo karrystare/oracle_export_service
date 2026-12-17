@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     ldap_url: str | None = None
     ldap_use_ssl: bool = False
     ldap_timeout_seconds: float = 10
+    # LDAPS server certificates are checked against the Windows certificate store; a PEM file here adds CAs.
+    ldap_ca_certs_file: Path | None = None
     # Either a direct bind, built from this template ("{username}" is replaced) ...
     ldap_user_dn_template: str | None = None
     # ... or a service account that searches for the person first.
@@ -60,6 +62,10 @@ class Settings(BaseSettings):
     data_source: Literal["oracle", "fake"] = "oracle"
     # Oracle Instant Client folder for thick mode. Empty: found on PATH.
     oracle_client_lib_dir: Path | None = None
+    # How rows get into pandas: read_sql (pandas reads a cursor) or arrow (oracledb fetch_df_all, less memory).
+    oracle_fetch_method: Literal["read_sql", "arrow"] = "read_sql"
+    # Rows per round trip to Oracle.
+    oracle_fetch_arraysize: int = Field(default=5000, ge=1)
     # With DATA_SOURCE=fake, every query returns this many made-up rows and columns.
     fake_rows: int = Field(default=100_000, ge=0)
     fake_columns: int = Field(default=12, ge=1)
