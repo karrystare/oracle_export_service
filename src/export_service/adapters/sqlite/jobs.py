@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 
 from export_service.adapters.sqlite.database import Database
@@ -89,6 +89,10 @@ class SqliteJobRepository:
     def unfinished(self) -> list[Job]:
         return self._query(f"{_SELECT} WHERE j.status IN (?, ?) ORDER BY j.id",
                            (JobStatus.QUEUED.value, JobStatus.RUNNING.value))
+
+    def delete_events_before(self, cutoff: datetime) -> int:
+        with closing(self._db.connect()) as conn:
+            return conn.execute("DELETE FROM job_events WHERE ts < ?", (cutoff.astimezone(UTC).isoformat(),)).rowcount
 
     def add_event(self, event: JobEvent) -> None:
         with closing(self._db.connect()) as conn:

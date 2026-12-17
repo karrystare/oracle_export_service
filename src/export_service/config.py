@@ -6,7 +6,7 @@ from typing import Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import tzlocal
-from pydantic import BaseModel, ByteSize, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ByteSize, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The folder that holds the package's parent folder: the project root in a
@@ -33,9 +33,15 @@ class Settings(BaseSettings):
     var_dir: Path = Field(default=APP_HOME / "var")
 
     # Signs session cookies. Keep it secret and stable: changing it logs everyone out.
-    app_secret_key: SecretStr
+    app_secret_key: SecretStr = SecretStr("")  # required: checked with the other required settings
     session_ttl_minutes: int = 480
     session_cookie_secure: bool = True
+    # HTTPS: uvicorn serves it directly with a certificate and key, or a TLS proxy (IIS) sits in front
+    # and its X-Forwarded-* headers are trusted from FORWARDED_ALLOW_IPS.
+    ssl_certfile: Path | None = None
+    ssl_keyfile: Path | None = None
+    trust_proxy_headers: bool = False
+    forwarded_allow_ips: str = "127.0.0.1"
 
     local_admin_username: str = "admin"
     # Used only the first time the service starts, to create the Local Admin.
@@ -100,6 +106,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_file_max_bytes: int = 10 * 1024 * 1024
     log_file_backups: int = 5
+    metrics_retention_days: int = Field(default=30, ge=1)
 
     @property
     def schedule_zone(self) -> tzinfo:
@@ -117,15 +124,87 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _ldap_is_configured(self) -> Self:
-        if self.auth_backend != "ldap":
-            return self
-        if not self.ldap_url:
-            raise ValueError("LDAP_URL is required when AUTH_BACKEND=ldap.")
-        searches = self.ldap_bind_dn and self.ldap_bind_password and self.ldap_base_dn
-        if not self.ldap_user_dn_template and not searches:
-            raise ValueError(
-                "Set LDAP_USER_DN_TEMPLATE for a direct bind, or LDAP_BIND_DN, LDAP_BIND_PASSWORD "
-                "and LDAP_BASE_DN to search first."
-            )
+    def _required_settings(self) -> Self:
+        """Every required setting that's missing, named at once rather than one per attempt to start."""
+        problems = []
+        secret = self.app_secret_key.get_secret_value()
+        if not secret:
+            problems.append("APP_SECRET_KEY is required.")
+        elif len(secret) < MIN_SECRET_KEY_LENGTH:
+            problems.append(f"APP_SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters: use a long random value.")
+        if self.auth_backend == "ldap":
+            if not self.ldap_url:
+                problems.append("LDAP_URL is required when AUTH_BACKEND=ldap.")
+            searches = self.ldap_bind_dn and self.ldap_bind_password and self.ldap_base_dn
+            if not self.ldap_user_dn_template and not searches:
+                problems.append("Set LDAP_USER_DN_TEMPLATE for a direct bind, or LDAP_BIND_DN, LDAP_BIND_PASSWORD "
+                                "and LDAP_BASE_DN to search first.")
+        if self.data_source == "oracle" and not self.oracle_connections:
+            problems.append("ORACLE_CONNECTIONS is required when DATA_SOURCE=oracle.")
+        if bool(self.ssl_certfile) != bool(self.ssl_keyfile):
+            problems.append("SSL_CERTFILE and SSL_KEYFILE go together: set both for HTTPS, or neither.")
+        for name, path in (("SSL_CERTFILE", self.ssl_certfile), ("SSL_KEYFILE", self.ssl_keyfile)):
+            if path is not None and not path.is_file():
+                problems.append(f"{name}: there's no file at {path}.")
+        if problems:
+            raise ValueError("\n".join(problems))
         return self
+
+
+MIN_SECRET_KEY_LENGTH = 16
+
+
+def settings_problems(error: Exception) -> str:
+    """A settings error as one line per problem, each naming the environment variable."""
+    if not isinstance(error, ValidationError):
+        return str(error)
+    lines = []
+    for problem in error.errors():
+        message = problem["msg"].removeprefix("Value error, ")
+        if problem["loc"]:
+            name = "_".join(str(part) for part in problem["loc"]).upper()
+            lines.append(f"{name}: {'is required.' if problem['type'] == 'missing' else message}")
+        else:
+            lines.extend(message.splitlines())
+    return "\n".join(f"- {line}" for line in lines)
+
+
+class SettingsInvalid(ValueError):
+    """The settings can't be used; the message names every problem, one per line."""
+
+
+def load_settings(**overrides) -> Settings:
+    """Settings from the environment and .env, or SettingsInvalid naming everything wrong with them.
+
+    Pydantic checks the settings that depend on each other only once every value is valid, so a bad
+    value (WORKER_MAX=40) would hide a missing APP_SECRET_KEY until the next attempt to start. When a
+    value is bad, the check runs again with that setting at its default, to name the rest too.
+    """
+    try:
+        return Settings(**overrides)
+    except ValidationError as error:
+        problems = settings_problems(error).splitlines()
+        bad = {str(problem["loc"][0]) for problem in error.errors() if problem["loc"]}
+        if bad:
+            defaults = {name: Settings.model_fields[name].get_default(call_default_factory=True) for name in bad}
+            try:
+                Settings(**{**overrides, **defaults})
+            except ValidationError as rest:
+                problems += [line for line in settings_problems(rest).splitlines() if line not in problems]
+        raise SettingsInvalid("\n".join(problems)) from None
+
+
+def uvicorn_options(settings: Settings) -> dict:
+    """How uvicorn serves the app: HTTPS when a certificate is set, proxy headers only when trusted."""
+    options = {
+        "host": settings.host,
+        "port": settings.port,
+        # The app writes its own JSON logs, one access line per request: uvicorn's own are off.
+        "log_config": None,
+        "access_log": False,
+        "proxy_headers": settings.trust_proxy_headers,
+        "forwarded_allow_ips": settings.forwarded_allow_ips,
+    }
+    if settings.ssl_certfile and settings.ssl_keyfile:
+        options.update(ssl_certfile=str(settings.ssl_certfile), ssl_keyfile=str(settings.ssl_keyfile))
+    return options

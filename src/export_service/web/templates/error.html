@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Oracle Export Service{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  <p class="muted small">Request ID: <code>{{ request_id or "unknown" }}</code>. Quote it to whoever looks after this service.</p>
+  <p><a href="/">Back to the dashboard</a></p>
+</section>
+{% endblock %}

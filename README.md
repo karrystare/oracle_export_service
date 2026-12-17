@@ -73,6 +73,23 @@ Each Job runs in its own Worker process, so a Job that runs out of memory takes 
 - **Network errors when connecting** are retried with backoff, 3 tries in all. SQL errors and wrong passwords are not retried; the Job is `failed_error` with the ORA message.
 - **No Instant Client**, or one Windows can't load (usually a missing Visual C++ runtime): the Job and `/health/ready` both say which, and what to install.
 
+## HTTPS
+
+People type their passwords into the login page, so serve the service over HTTPS, in one of two ways:
+
+- **uvicorn serves HTTPS itself:** set `SSL_CERTFILE` and `SSL_KEYFILE` to a PEM certificate and its key.
+- **A TLS proxy (IIS) sits in front:** set `TRUST_PROXY_HEADERS=true`. Its `X-Forwarded-*` headers are trusted only from `FORWARDED_ALLOW_IPS` (default `127.0.0.1`, a proxy on the same machine). Without `TRUST_PROXY_HEADERS` they're ignored.
+
+With neither, the service still starts, but it logs a loud "NO HTTPS" warning.
+
+## Logs, request metrics and errors
+
+- **Logs:** one JSON object per line, to the console and to `var\logs` (rotated at `LOG_FILE_MAX_BYTES` × `LOG_FILE_BACKUPS`). Every line about a request carries its `request_id`.
+- **Request metrics:** every request is counted in the `http_metrics` table: per minute, per route (`/jobs/{job_id:int}`, not each Job's address), method and status class (`2xx` … `5xx`), with `count`, `total_ms` and `max_ms`. Totals are written every 15 seconds and at shutdown. Your own dashboard can read them, for example the average time per route is `total_ms / count`.
+- **Retention:** once a day, `http_metrics` and `job_events` rows older than `METRICS_RETENTION_DAYS` (default 30) are deleted. `jobs`, `ramp_tests` and `audit_log` are kept: they are small, and they are the evidence.
+- **Errors:** every response carries an `X-Request-ID` header, taken from the request or made up. An error shows a page, or for `/api` a JSON body `{"detail": …, "request_id": …}`, with that ID. Unexpected errors are logged with their stack trace under the same ID; the page doesn't show their details.
+- **Settings:** if a required setting is missing or invalid, the service refuses to start and names each one.
+
 ## Health checks
 
 - `GET /health/live` answers while the process is up.
