@@ -11,5 +11,60 @@
   {% endfor %}
 </div>
 {% endif %}
-<p class="muted">Tiles, the running-now table and the peak-memory chart arrive with later tickets.</p>
+{% include "_dashboard_live.html" %}
+
+<section class="card">
+  <h2>Peak Memory per Job, last 7 days</h2>
+  {% if chart %}
+  <figure class="chart peaks">
+    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Peak memory of each Job finished in the last 7 days; failed Jobs in red">
+      {% for tick in chart.ticks %}
+        <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ '%.1f' % tick.y }}" y2="{{ '%.1f' % tick.y }}" class="grid"/>
+        <text x="{{ chart.left - 6 }}" y="{{ '%.1f' % (tick.y + 4) }}" text-anchor="end" class="axis">{{ tick.label }}</text>
+      {% endfor %}
+      {% for bar in chart.bars %}
+        {% if bar.href %}<a href="{{ bar.href }}">{% endif %}<rect class="bar{% if bar.failed %} failed{% endif %}" data-job="{{ bar.job_id }}" x="{{ '%.1f' % bar.x }}" y="{{ '%.1f' % bar.y }}" width="{{ '%.1f' % bar.width }}" height="{{ '%.1f' % bar.height }}"><title>{{ bar.title }}</title></rect>{% if bar.href %}</a>{% endif %}
+      {% endfor %}
+      {% for day in chart.days %}
+        <text x="{{ '%.1f' % day.x }}" y="{{ chart.bottom + 16 }}" class="axis">{{ day.label }}</text>
+      {% endfor %}
+    </svg>
+  </figure>
+  <p class="muted small">One bar per Job, in the order they finished. <span class="error">Red</span>: the Job failed. Hover a bar for its Job.</p>
+  {% else %}
+  <p class="muted">No finished Jobs in the last 7 days.</p>
+  {% endif %}
+</section>
+
+{% if http %}
+<section class="card" data-panel="http">
+  <h2>Web service, last 24 hours <span class="tag">Admins</span></h2>
+  <h3>HTTP errors</h3>
+  {% if http.errors %}
+  <table class="list">
+    <thead><tr><th>Method</th><th>Route</th><th class="num">Requests</th><th class="num">4xx</th><th class="num">5xx</th></tr></thead>
+    <tbody>
+    {% for stats in http.errors %}
+      <tr data-errors><td>{{ stats.method }}</td><td><code>{{ stats.route }}</code></td><td class="num">{{ "{:,}".format(stats.count) }}</td><td class="num">{{ "{:,}".format(stats.client_errors) }}</td><td class="num{% if stats.server_errors %} error{% endif %}">{{ "{:,}".format(stats.server_errors) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No errors.</p>
+  {% endif %}
+  <h3>Slowest routes</h3>
+  {% if http.slowest %}
+  <table class="list">
+    <thead><tr><th>Method</th><th>Route</th><th class="num">Requests</th><th class="num">Average</th><th class="num">Slowest</th></tr></thead>
+    <tbody>
+    {% for stats in http.slowest %}
+      <tr data-slow><td>{{ stats.method }}</td><td><code>{{ stats.route }}</code></td><td class="num">{{ "{:,}".format(stats.count) }}</td><td class="num">{{ "{:,.0f}".format(stats.average_ms) }} ms</td><td class="num">{{ "{:,.0f}".format(stats.max_ms) }} ms</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No requests counted yet. Counts are written every 15 seconds.</p>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}

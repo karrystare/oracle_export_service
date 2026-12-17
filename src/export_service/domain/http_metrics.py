@@ -38,3 +38,33 @@ class MinuteTotals:
         """Everything added so far, which is then forgotten."""
         totals, self._totals = list(self._totals.values()), {}
         return totals
+
+
+@dataclass(frozen=True)
+class RouteStats:
+    """One route and method, added up over a stretch of minutes."""
+
+    route: str
+    method: str
+    count: int
+    client_errors: int  # 4xx
+    server_errors: int  # 5xx
+    total_ms: float
+    max_ms: float
+
+    @property
+    def average_ms(self) -> float:
+        return self.total_ms / self.count if self.count else 0.0
+
+
+def route_stats(metrics: list[HttpMetric]) -> list[RouteStats]:
+    totals: dict[tuple[str, str], RouteStats] = {}
+    for metric in metrics:
+        key = (metric.route, metric.method)
+        found = totals.get(key) or RouteStats(metric.route, metric.method, 0, 0, 0, 0.0, 0.0)
+        totals[key] = replace(
+            found, count=found.count + metric.count, total_ms=found.total_ms + metric.total_ms,
+            max_ms=max(found.max_ms, metric.max_ms),
+            client_errors=found.client_errors + (metric.count if metric.status_class == "4xx" else 0),
+            server_errors=found.server_errors + (metric.count if metric.status_class == "5xx" else 0))
+    return list(totals.values())

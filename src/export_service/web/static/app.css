@@ -81,6 +81,20 @@ figure.chart .cap-label { fill: var(--error); }
 figure.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
 figure.chart .pass { fill: var(--accent); }
 figure.chart .fail line { stroke: var(--error); stroke-width: 3; }
+figure.chart .bar { fill: var(--accent); }
+figure.chart .bar.failed { fill: var(--error); }
+figure.chart.peaks { border: 0; padding: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.tile { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: .9rem 1rem; }
+.tile[data-tile="ceilings"] { grid-column: span 2; }
+.tile .figure { display: block; font-size: 1.5rem; font-weight: 700; }
+.tile .figure.bad { color: var(--error); }
+.tile .caption { color: var(--muted); font-size: .85rem; }
+.tile .detail { display: block; margin-top: .3rem; font-size: .8rem; color: var(--error); }
+.tile ul.ceilings { list-style: none; margin: .4rem 0 0; padding: 0; font-size: .9rem; }
+.tile ul.ceilings .figure-sm { color: var(--muted); }
+.card.running, section.card { margin-bottom: 1rem; }
+table.list td.num, table.list th.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.steps td, table.steps th { font-variant-numeric: tabular-nums; }
 table.steps td { white-space: nowrap; }
 table.steps td:last-child { white-space: normal; }

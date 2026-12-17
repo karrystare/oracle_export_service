@@ -73,6 +73,23 @@ Each Job runs in its own Worker process, so a Job that runs out of memory takes 
 - **Network errors when connecting** are retried with backoff, 3 tries in all. SQL errors and wrong passwords are not retried; the Job is `failed_error` with the ORA message.
 - **No Instant Client**, or one Windows can't load (usually a missing Visual C++ runtime): the Job and `/health/ready` both say which, and what to install.
 
+## Dashboard
+
+After logging in, everyone sees the dashboard. The tiles and the **Running now** table refresh every 2 seconds.
+
+- **Tiles:**
+  - workers busy out of `WORKER_MAX`;
+  - server RAM in use;
+  - Jobs and failures today (Exports and Scheduled Runs queued since midnight in `SCHEDULE_TIMEZONE`; Ramp steps and skipped runs aren't counted);
+  - Schedules whose last run failed;
+  - free space on the `OUTPUT_DIR` drive;
+  - each Definition's last measured Ceiling, linking to its Ramp Test.
+- **Running now:** every running Job, whoever started it, with its stage, rows, RAM and elapsed time. Rows and RAM come from the last progress sample (about once a second). Only Jobs you may open are links.
+- **Peak Memory per Job, last 7 days:** one bar per finished Job, with failed Jobs in red. It's an SVG drawn on the server, like the Ramp Test chart, so nothing is loaded from the internet.
+- **Admins also see:** HTTP errors and the slowest routes over the last 24 hours, from `http_metrics`.
+
+Every Job figure comes from SQLite (`jobs`, `job_events`, `ramp_tests`, `http_metrics`), so your own dashboard can read the same rows. Server RAM and free disk are read live from the operating system.
+
 ## HTTPS
 
 People type their passwords into the login page, so serve the service over HTTPS, in one of two ways:

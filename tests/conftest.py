@@ -154,9 +154,16 @@ def monitor():
 
 
 @pytest.fixture
-def container(settings, clock, directory, job_runner, monitor):
+def disk():
+    """The OUTPUT_DIR drive, as the dashboard sees it."""
+    return FakeDiskSpace(free=500 * GB)
+
+
+@pytest.fixture
+def container(settings, clock, directory, job_runner, monitor, disk):
     return build_container(
-        settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER, job_runner=job_runner, monitor=monitor
+        settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER, job_runner=job_runner, monitor=monitor,
+        disk=disk,
     )
 
 

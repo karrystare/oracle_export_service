@@ -140,8 +140,12 @@ class Job:
     cleaning_counts: dict[str, int] = field(default_factory=dict)
 
     def visible_to(self, account) -> bool:
-        # Scheduled Runs belong to everyone, like the Latest Outputs they make.
-        return account.is_admin or self.requested_by == account.id or self.kind is JobKind.SCHEDULED
+        return job_visible_to(account, self.kind, self.requested_by)
+
+
+def job_visible_to(account, kind: JobKind, requested_by: int | None) -> bool:
+    """Admins see every Job and Users their own. Scheduled Runs belong to everyone, like the Latest Outputs they make."""
+    return account.is_admin or requested_by == account.id or kind is JobKind.SCHEDULED
 
 
 def output_file_name(job_id: int, kind: OutputKind, partial: bool = False) -> str:
