@@ -1,5 +1,6 @@
 @echo off
 rem Start the Oracle Export Service in the foreground; returns the service's exit code.
+rem Arguments go to the service: run.bat reset-admin-password gives the Local Admin a one-time password.
 rem In the offline package (python\ next to this file) it runs the bundled Python with the bundled
 rem packages (design spec 12.1, ADR 0005). In a source checkout it runs through uv.
 setlocal
@@ -17,8 +18,8 @@ if exist "%~dp0python\python.exe" (
     set "PYTHONHOME="
     set "PYTHONNOUSERSITE=1"
     set "PYTHONPATH=%~dp0site-packages;%~dp0app"
-    "%~dp0python\python.exe" -m export_service
+    "%~dp0python\python.exe" -m export_service %*
 ) else (
-    uv run --frozen export-service
+    uv run --frozen export-service %*
 )
 exit /b %ERRORLEVEL%

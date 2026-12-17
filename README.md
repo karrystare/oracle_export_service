@@ -171,6 +171,18 @@ Use a service account instead of `SYSTEM` if your servers require it. That accou
 2. Unzip the new package into the same place, replacing files when asked. `var\` (the database, Latest Outputs, logs) and `.env` aren't in the zip, so they're kept.
 3. Start the service again. Database migrations run by themselves at startup.
 
+### Forgotten Local Admin password
+
+On the server, in the app folder, run:
+
+```powershell
+.\run.bat reset-admin-password
+```
+
+It prints a one-time password, shown only that once. Log in as the Local Admin with it; you're asked to choose a new password straight away. The reset is recorded in the Audit Log, without the password. It works whether the service is running or not, and it needs only console access to the server: whoever has that can already read `.env` and the database.
+
+A reset doesn't log out anyone already logged in as the Local Admin. If the old password may have leaked, also put a new `APP_SECRET_KEY` in `.env` and restart the service: that ends every session.
+
 HTTPS is set in `.env`; see [HTTPS](#https).
 
 ## Development

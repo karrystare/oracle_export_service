@@ -8,6 +8,7 @@ from enum import StrEnum
 class AuditAction(StrEnum):
     LOGIN_SUCCEEDED = "login_succeeded"
     LOGIN_FAILED = "login_failed"
+    LOCAL_ADMIN_PASSWORD_RESET = "local_admin_password_reset"
     ACCESS_REQUESTED = "access_requested"
     ACCESS_APPROVED = "access_approved"
     ACCESS_REJECTED = "access_rejected"
