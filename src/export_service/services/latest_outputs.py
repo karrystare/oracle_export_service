@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 from export_service.domain.jobs import Job, JobKind, JobStatus, LatestOutput, OutputKind, output_file_name
+from export_service.ports.definitions import DefinitionRepository
 from export_service.ports.jobs import JobRepository
 from export_service.ports.schedules import LatestOutputRepository, OutputFiles
 from export_service.services.jobs import JobService
@@ -15,11 +16,32 @@ logger = logging.getLogger("export_service.latest_outputs")
 
 class LatestOutputService:
     def __init__(self, store: LatestOutputRepository, files: OutputFiles, job_log: JobRepository,
-                 jobs: JobService) -> None:
+                 definitions: DefinitionRepository, jobs: JobService) -> None:
         self._store = store
         self._files = files
         self._job_log = job_log
+        self._definitions = definitions
         jobs.when_finished(self.on_job_finished)
+
+    def recover_after_restart(self) -> int:
+        """Delete files a run left behind when the service stopped mid-run or mid-swap (spec §7.5 step 10).
+
+        Only files named the way Scheduled Runs name theirs are considered; the rest of OUTPUT_DIR is left alone.
+        """
+        kept = {output.file_path for output in self._store.list()}
+        leftovers = [relative for relative in self._files.owned_files() if relative not in kept]
+        for relative in leftovers:
+            self._discard(relative)
+        self._files.remove_empty_folders()
+        if leftovers:
+            logger.info("leftover output files deleted", extra={"count": len(leftovers)})
+        return len(leftovers)
+
+    def remove(self, definition_id: int) -> None:
+        """Forget a Definition's Latest Output and delete its files, to free the disk."""
+        for old in self._store.replace(definition_id, []):
+            self._discard(old.file_path)
+        self._files.remove_empty_folders()
 
     def folder_for(self, definition_id: int) -> Path:
         """Where a Definition's Scheduled Runs write their Outputs."""
@@ -40,7 +62,8 @@ class LatestOutputService:
     def on_job_finished(self, job: Job) -> None:
         if job.kind is not JobKind.SCHEDULED:
             return
-        if job.status is JobStatus.SUCCEEDED:
+        # A run that ends after its Definition was deleted has nowhere to go: its files are dropped too.
+        if job.status is JobStatus.SUCCEEDED and self._definitions.get(job.definition_id) is not None:
             self._publish(job)
         else:
             for kind in _kinds(job):

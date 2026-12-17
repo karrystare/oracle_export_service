@@ -1,8 +1,10 @@
 """What a Worker does for one Job: fetch every row, build each Output in memory, report as it goes."""
 
+import errno
 import json
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 
 import openpyxl
 import pandas as pd
@@ -10,6 +12,7 @@ import pandas as pd
 from conftest import make_template
 from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.data_source import FakeDataSource
+from export_service.adapters.fakes.disk_space import FakeDiskSpace
 from export_service.adapters.json.writer import PandasJsonWriter
 from export_service.domain.jobs import DefinitionSnapshot, ExportRequest, JobStage, JobStatus, OutputKind
 from export_service.ports.building import SessionEnded
@@ -160,3 +163,44 @@ def test_oracle_cutting_the_session_fails_the_job_as_an_oracle_limit():
     assert failed.message == (
         "Oracle cut the session after 12.5 min of fetching (ORA-02396: exceeded maximum idle time, please connect again)."
     )
+
+
+def scheduled(tmp_path, **changes):
+    return ExportRequest(job_id=7, snapshot=snapshot(**changes), params={}, template=make_template(),
+                         keep_outputs=False, output_dir=str(tmp_path / "outputs" / "1"))
+
+
+def test_a_scheduled_run_writes_each_output_under_its_partial_name(tmp_path):
+    events = []
+    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append,
+               disk=FakeDiskSpace(free=10**9))
+
+    assert isinstance(events[-1], WorkerFinished)
+    folder = tmp_path / "outputs" / "1"
+    assert sorted(path.name for path in folder.iterdir()) == ["job-7.json.partial", "job-7.xlsx.partial"]
+    assert all(event.data is None for event in outputs(events).values()), "nothing sent back to the main process"
+
+
+def test_a_scheduled_run_without_room_for_its_file_fails_for_disk_space(tmp_path):
+    disk = FakeDiskSpace(free=1_000)
+    events = []
+    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append,
+               disk=disk)
+
+    failed = events[-1]
+    assert isinstance(failed, WorkerFailed) and failed.status is JobStatus.FAILED_DISK
+    assert "not enough disk space" in failed.message and "1,000 bytes free" in failed.message
+    assert disk.asked == [tmp_path / "outputs" / "1"]
+    assert list((tmp_path / "outputs" / "1").iterdir()) == []
+
+
+def test_a_disk_that_fills_up_while_writing_also_fails_for_disk_space(tmp_path, monkeypatch):
+    def full(self, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+    events = []
+    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append,
+               disk=FakeDiskSpace(free=10**9))
+
+    assert events[-1].status is JobStatus.FAILED_DISK

@@ -103,10 +103,18 @@ def build_container(
         memory_reserve=settings.memory_reserve,
         shutdown_grace_seconds=settings.shutdown_grace_seconds,
     )
+    definitions = DefinitionService(
+        definitions=definition_store,
+        audit=audit,
+        clock=clock,
+        inspector=OpenpyxlTemplateInspector(),
+        connection_names=list(settings.oracle_connections),
+    )
     latest_outputs = LatestOutputService(SqliteLatestOutputRepository(database), LocalOutputFiles(paths.outputs_dir),
-                                         job_log, jobs)
+                                         job_log, definition_store, jobs)
     schedules = ScheduleService(SqliteScheduleRepository(database), definition_store, jobs, latest_outputs, audit,
                                 clock, settings.schedule_zone)
+    definitions.when_deleted(schedules.on_definition_deleted)
     initial_password = settings.local_admin_initial_password
     return Container(
         settings=settings,
@@ -125,13 +133,7 @@ def build_container(
             local_admin_initial_password=initial_password.get_secret_value() if initial_password else None,
         ),
         access=AccessAdminService(accounts=accounts, audit=audit, clock=clock, queued_exports=jobs),
-        definitions=DefinitionService(
-            definitions=definition_store,
-            audit=audit,
-            clock=clock,
-            inspector=OpenpyxlTemplateInspector(),
-            connection_names=list(settings.oracle_connections),
-        ),
+        definitions=definitions,
         jobs=jobs,
         ramps=RampService(
             ramps=SqliteRampTestRepository(database),

@@ -28,16 +28,17 @@ _UPDATABLE = {
 
 
 def insert_job(conn: sqlite3.Connection, job: NewJob) -> int:
-    """Insert a queued Job on this connection, so a caller can make it part of a bigger transaction."""
+    """Insert a Job on this connection, so a caller can make it part of a bigger transaction."""
     cursor = conn.execute(
         "INSERT INTO jobs (kind, definition_id, definition_snapshot, params, requested_by, row_limit, "
         "memory_cap_bytes, ramp_test_id, ramp_step_no, retry_of_job_id, schedule_id, is_catch_up, "
-        "schedule_edited_by, status, stage, queued_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "schedule_edited_by, status, stage, queued_at, finished_at, error_message) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (job.kind.value, job.definition_id, job.snapshot_json, job.params_json, job.requested_by,
          job.row_limit, job.memory_cap_bytes, job.ramp_test_id, job.ramp_step_no, job.retry_of_job_id,
          job.schedule_id, int(job.is_catch_up), job.schedule_edited_by,
-         JobStatus.QUEUED.value, JobStage.QUEUED.value, job.queued_at.isoformat()),
+         job.status.value, JobStage.QUEUED.value, job.queued_at.isoformat(),
+         job.finished_at.isoformat() if job.finished_at else None, job.error_message),
     )
     return cursor.lastrowid
 
@@ -70,8 +71,10 @@ class SqliteJobRepository:
 
     def last_runs(self) -> dict[int, Job]:
         rows = self._query(
-            f"{_SELECT} WHERE j.id IN (SELECT MAX(id) FROM jobs WHERE kind IN (?, ?) GROUP BY definition_id)",
-            (JobKind.EXPORT.value, JobKind.SCHEDULED.value),
+            # A skipped occurrence isn't a run: the run it waited for stays the one shown.
+            f"{_SELECT} WHERE j.id IN (SELECT MAX(id) FROM jobs WHERE kind IN (?, ?) AND status != ? "
+            "GROUP BY definition_id)",
+            (JobKind.EXPORT.value, JobKind.SCHEDULED.value, JobStatus.SKIPPED.value),
         )
         return {job.definition_id: job for job in rows}
 

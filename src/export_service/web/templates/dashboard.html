@@ -3,5 +3,13 @@
 {% block nav %}{% with active="/" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
 {% block content %}
 <h1>Dashboard</h1>
+{% if failing %}
+<div class="notice error" role="alert">
+  {% for schedule in failing %}
+    <p><strong>{{ schedule.definition_name }}</strong>: <a href="/jobs/{{ schedule.last_job_id }}"><span class="error">last scheduled run failed</span></a>.
+      The previous Latest Output is still there{% if account.is_admin %}; <strong>Run schedule now</strong> on the Definitions list tries again{% endif %}.</p>
+  {% endfor %}
+</div>
+{% endif %}
 <p class="muted">Tiles, the running-now table and the peak-memory chart arrive with later tickets.</p>
 {% endblock %}

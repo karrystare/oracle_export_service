@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, tzinfo
 
 from export_service.domain.accounts import Account
 from export_service.domain.audit import AuditAction
 from export_service.domain.definitions import Definition
-from export_service.domain.jobs import Job, JobKind
+from export_service.domain.jobs import Job, JobKind, JobStatus
 from export_service.domain.schedules import Schedule, check_cron, check_values, next_run_times, resolve_values
 from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
@@ -51,6 +51,11 @@ class ScheduleService:
         self._audit = audit
         self._clock = clock
         self._zone = zone
+        # Due times before this were missed while the service was down: their one run is a catch-up run.
+        self._started_at = clock.now()
+
+    def recover_after_restart(self) -> None:
+        self._started_at = self._clock.now()
 
     @property
     def zone(self) -> tzinfo:
@@ -61,6 +66,15 @@ class ScheduleService:
 
     def by_definition(self) -> dict[int, Schedule]:
         return {schedule.definition_id: schedule for schedule in self._schedules.list()}
+
+    def failing(self) -> list[Schedule]:
+        """Schedules whose last Scheduled Run failed, for the red warnings."""
+        return [schedule for schedule in self._schedules.list() if schedule.last_run_failed]
+
+    def on_definition_deleted(self, definition_id: int) -> None:
+        """A deleted Definition's Schedule stops, and its Latest Output files go to free the disk."""
+        self._schedules.switch_off(definition_id)
+        self._latest.remove(definition_id)
 
     def preview(self, definition_id: int, cron_expr: str, param_values: dict[str, str],
                 count: int = 3) -> SchedulePreview:
@@ -85,7 +99,10 @@ class ScheduleService:
         return schedule
 
     def poll(self) -> list[Job]:
-        """Start a Scheduled Run for every Schedule that is due, moving each on to its next time."""
+        """Start a Scheduled Run for every Schedule that is due, moving each on to its next time.
+
+        Returns the Jobs recorded: started ones, and skipped ones where the last run was still going.
+        """
         try:
             self._jobs.ensure_accepting()
         except JobsStopping:
@@ -124,8 +141,14 @@ class ScheduleService:
             return None
         next_run_at = next_run_times(schedule.cron_expr, now, self._zone)[0]
         new_job, template = self._scheduled_job(definition, schedule, now)
+        if schedule.last_job_status is not None and not schedule.last_job_status.is_finished:
+            # The last run is still queued or running: this occurrence is skipped, and says why.
+            new_job = replace(new_job, status=JobStatus.SKIPPED, finished_at=now,
+                              error_message="previous run still in progress")
+        elif schedule.next_run_at < self._started_at:
+            new_job = replace(new_job, is_catch_up=True)  # missed while down; later ones aren't backfilled
         job = self._schedules.claim(schedule.id, schedule.next_run_at, next_run_at, new_job)
-        if job is not None:  # None: another pass got this due time first
+        if job is not None and job.status is JobStatus.QUEUED:  # None: another pass got this due time first
             self._submit(job, template)
         return job
 

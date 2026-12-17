@@ -12,6 +12,7 @@ from export_service.adapters.fakes.authenticator import FakeAuthenticator
 from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.clock import FakeClock
 from export_service.adapters.fakes.data_source import FakeDataSource
+from export_service.adapters.fakes.disk_space import FakeDiskSpace
 from export_service.adapters.fakes.system_monitor import FakeSystemMonitor
 from export_service.adapters.json.writer import PandasJsonWriter
 from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
@@ -103,6 +104,7 @@ class InlineJobRunner:
 
     def __init__(self, rows: int = 3, columns: int = 4) -> None:
         self.source = FakeDataSource(rows=rows, columns=columns)
+        self.disk = FakeDiskSpace(free=1 << 40)
         self.pending: list[ExportRequest] = []
         self.cancelled: list[int] = []
         self.stopped_with_grace: float | None = None
@@ -137,7 +139,7 @@ class InlineJobRunner:
         while self.pending:
             request = self.pending.pop(0)
             self.emit(WorkerStarted(request.job_id, pid=os.getpid(), running_jobs=1))
-            run_export(request, self.source, OpenpyxlExcelWriter(), PandasJsonWriter(), self.emit, 0)
+            run_export(request, self.source, OpenpyxlExcelWriter(), PandasJsonWriter(), self.emit, 0, disk=self.disk)
 
 
 @pytest.fixture

@@ -92,3 +92,13 @@ def test_the_schedule_time_zone_must_be_a_real_one(var_dir):
 
     assert str(make_settings(var_dir, schedule_timezone="Asia/Bangkok").schedule_zone) == "Asia/Bangkok"
     assert make_settings(var_dir).schedule_zone is not None, "blank means this server's own zone"
+
+
+def test_startup_clears_leftover_output_files(settings, var_dir):
+    leftover = var_dir / "outputs" / "3" / "job-12.xlsx.partial"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_bytes(b"from a run cut off mid-swap")
+
+    start_app(settings)
+
+    assert not leftover.exists()

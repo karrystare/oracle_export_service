@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+from collections.abc import Callable
 from dataclasses import replace
 
 from export_service.domain.accounts import Account
@@ -19,6 +21,8 @@ from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
 from export_service.ports.definitions import DefinitionRepository
 from export_service.ports.templates import InvalidTemplate, TemplateInspector
+
+logger = logging.getLogger("export_service.definitions")
 
 TEMPLATE_MAX_BYTES = 20 * 1024 * 1024
 
@@ -49,6 +53,11 @@ class DefinitionService:
         self._clock = clock
         self._inspector = inspector
         self.connection_names = sorted(connection_names)
+        self._deleted_listeners: list[Callable[[int], None]] = []
+
+    def when_deleted(self, listener: Callable[[int], None]) -> None:
+        """Call listener with a Definition's id once it is deleted."""
+        self._deleted_listeners.append(listener)
 
     def list(self, search: str = "", connection: str | None = None) -> list[Definition]:
         return self._definitions.find(search.strip(), connection or None)
@@ -115,6 +124,11 @@ class DefinitionService:
             raise LookupError(definition_id)
         self._definitions.soft_delete(definition_id, by=actor.id, at=self._clock.now())
         self._record(actor, AuditAction.DEFINITION_DELETED, definition)
+        for listener in self._deleted_listeners:
+            try:
+                listener(definition_id)
+            except Exception:
+                logger.exception("a definition listener failed", extra={"definition_id": definition_id})
 
     def _check(
         self, draft: DefinitionDraft, current_template: TemplateFile | None, definition_id: int | None

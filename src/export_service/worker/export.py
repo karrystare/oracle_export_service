@@ -5,15 +5,22 @@ A Scheduled Run also writes each Output to a file in its Definition's folder und
 Runs inside the Worker's child process. The ports are built by worker.main from the settings it was given.
 """
 
+import errno
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 from export_service.domain.jobs import ExportRequest, JobStage, JobStatus, OutputKind, output_file_name
+from export_service.domain.units import format_bytes
 from export_service.ports.building import DataSource, ExcelWriter, JsonWriter, Placement, SessionEnded
 from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerEvent, WorkerFailed, WorkerFinished
+from export_service.ports.system import DiskSpace
 
 Report = Callable[[WorkerEvent], None]
+
+
+class DiskFull(Exception):
+    """No room on the OUTPUT_DIR drive for a Scheduled Run's file."""
 
 
 def run_export(
@@ -24,10 +31,15 @@ def run_export(
     report: Report,
     progress_interval_seconds: float = 0.5,
     peak_memory: Callable[[], int | None] = lambda: None,
+    disk: DiskSpace | None = None,
 ) -> None:
+    """Run one Export. A Scheduled Run (request.output_dir set) needs `disk` to check for room first."""
     job_id = request.job_id
     try:
-        _build(request, source, excel, json, report, progress_interval_seconds)
+        _build(request, source, excel, json, report, progress_interval_seconds, disk)
+    except DiskFull as full:
+        report(WorkerFailed(job_id, JobStatus.FAILED_DISK, "DiskFull", str(full), peak_bytes=peak_memory()))
+        return
     except SessionEnded as ended:
         report(WorkerFailed(job_id, JobStatus.FAILED_ORACLE_LIMIT, "SessionEnded",
                             f"Oracle cut the session after {ended.after_seconds / 60:,.1f} min of fetching "
@@ -45,7 +57,7 @@ def run_export(
 
 
 def _build(request: ExportRequest, source: DataSource, excel: ExcelWriter, json: JsonWriter, report: Report,
-           progress_interval_seconds: float) -> None:
+           progress_interval_seconds: float, disk: DiskSpace | None) -> None:
     job_id = request.job_id
     snapshot = request.snapshot
     report(StageReached(job_id, JobStage.FETCHING))
@@ -63,7 +75,7 @@ def _build(request: ExportRequest, source: DataSource, excel: ExcelWriter, json:
             Placement(snapshot.target_sheet, snapshot.start_cell, snapshot.write_headers, snapshot.rows_per_sheet),
             _throttled(job_id, report, progress_interval_seconds),
         )
-        _save(request, OutputKind.XLSX, build.data)
+        _save(request, OutputKind.XLSX, build.data, disk)
         report(OutputBuilt(job_id, OutputKind.XLSX, size=len(build.data), build_ms=_ms_since(started),
                            data=build.data if request.keep_outputs else None,
                            sheets=build.sheets, cleaning_counts=build.cleaning_counts))
@@ -73,19 +85,35 @@ def _build(request: ExportRequest, source: DataSource, excel: ExcelWriter, json:
         report(StageReached(job_id, JobStage.BUILDING_JSON))
         started = time.perf_counter()
         data = json.write(frame)
-        _save(request, OutputKind.JSON, data)
+        _save(request, OutputKind.JSON, data, disk)
         report(OutputBuilt(job_id, OutputKind.JSON, size=len(data), build_ms=_ms_since(started),
                            data=data if request.keep_outputs else None))
         del data
 
 
-def _save(request: ExportRequest, kind: OutputKind, data: bytes) -> None:
-    """A Scheduled Run writes each Output under its partial name; the main process swaps it in later."""
+def _save(request: ExportRequest, kind: OutputKind, data: bytes, disk: DiskSpace | None) -> None:
+    """A Scheduled Run writes each Output under its partial name; the main process swaps it in later.
+
+    The previous Latest Output is still on the drive while this one is written, so the room needed is
+    this file's whole size. A drive that fills up mid-write fails the same way.
+    """
     if request.output_dir is None:
         return
+    if disk is None:
+        raise RuntimeError("A Scheduled Run needs a disk-space check.")
     folder = Path(request.output_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / output_file_name(request.job_id, kind, partial=True)).write_bytes(data)
+    free = disk.free_bytes(folder)
+    label = "Excel" if kind is OutputKind.XLSX else "JSON"
+    if free < len(data):
+        raise DiskFull(f"not enough disk space: the {label} file needs {format_bytes(len(data))}, "
+                       f"{format_bytes(free)} free on the OUTPUT_DIR drive.")
+    try:
+        (folder / output_file_name(request.job_id, kind, partial=True)).write_bytes(data)
+    except OSError as error:
+        if error.errno == errno.ENOSPC:
+            raise DiskFull(f"not enough disk space: the drive filled up while writing the {label} file.") from None
+        raise
 
 
 def _throttled(job_id: int, report: Report, interval: float) -> Callable[[int, int], None]:
