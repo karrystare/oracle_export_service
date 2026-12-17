@@ -126,6 +126,53 @@ select 1 from dual
 -- fake: exit 3          end the Worker at once with that exit code
 ```
 
+## Deploying to an offline Windows server
+
+### Build the package (on a machine with internet)
+
+```powershell
+$env:INSTANT_CLIENT_DIR = "C:\oracle\instantclient_23_6"   # optional: bundles Oracle Instant Client
+.\deploy.bat
+```
+
+`deploy.bat` runs `uv sync --frozen`, then the whole test suite. If anything fails, it stops and builds nothing. Otherwise it writes `dist\oracle_export_service-<version>.zip`, which holds:
+
+- `python\`: a portable CPython 3.12 from uv;
+- `site-packages\`: every runtime dependency at its `uv.lock` version, hashes checked;
+- `app\`: the service itself;
+- `instantclient\`: only when `INSTANT_CLIENT_DIR` was set (otherwise the build warns);
+- `run.bat`, `.env.example`, this README and `docs\manual-checks.md`.
+
+There's no virtual environment in it ([ADR 0005](docs/adr/0005-offline-bundle-without-venv.md)), and never `var\` or `.env`. Everything sits in one folder, `oracle_export_service\`, whatever the version.
+
+### Install
+
+1. Install the **Microsoft Visual C++ Redistributable (x64)**. Oracle Instant Client needs it; if it's missing, `/health/ready` reports the Oracle check as failed.
+2. Unzip the package, for example into `D:\Apps`, which gives `D:\Apps\oracle_export_service\`.
+3. In that folder, copy `.env.example` to `.env` and fill it in. With a bundled `instantclient\` there's no need to set `ORACLE_CLIENT_LIB_DIR`.
+4. Run `run.bat`. It uses the bundled Python, keeps its temp files in `var\tmp`, and runs in the foreground until stopped.
+
+### Keep it running: Task Scheduler
+
+Run this once in an elevated PowerShell. It starts the service at boot and restarts it if it stops:
+
+```powershell
+$action   = New-ScheduledTaskAction -Execute "D:\Apps\oracle_export_service\run.bat" -WorkingDirectory "D:\Apps\oracle_export_service"
+$trigger  = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+Register-ScheduledTask -TaskName "Oracle Export Service" -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest
+```
+
+Use a service account instead of `SYSTEM` if your servers require it. That account needs write access to the app folder, for `var\`. Stop the service with `Stop-ScheduledTask -TaskName "Oracle Export Service"`. Any Job still running then is marked "Failed: service restarted" when the service next starts.
+
+### Upgrade
+
+1. Stop the service.
+2. Unzip the new package into the same place, replacing files when asked. `var\` (the database, Latest Outputs, logs) and `.env` aren't in the zip, so they're kept.
+3. Start the service again. Database migrations run by themselves at startup.
+
+HTTPS is set in `.env`; see [HTTPS](#https).
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.

@@ -124,6 +124,13 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
+    def _bundled_instant_client(self) -> Self:
+        """The offline package may bring Oracle Instant Client in instantclient\\ next to run.bat (spec §12.1)."""
+        if self.oracle_client_lib_dir is None and (APP_HOME / "instantclient").is_dir():
+            self.oracle_client_lib_dir = APP_HOME / "instantclient"
+        return self
+
+    @model_validator(mode="after")
     def _required_settings(self) -> Self:
         """Every required setting that's missing, named at once rather than one per attempt to start."""
         problems = []
