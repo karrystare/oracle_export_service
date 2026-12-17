@@ -9,7 +9,9 @@
           {%- if job.rows and job.rows_done >= job.rows %}
           <span class="muted"> · saving the workbook</span>
           {%- else %}
-          <span class="muted"> · row {{ "{:,}".format(job.rows_done) }} of {{ "{:,}".format(job.rows or 0) }}</span>
+          {%- set per_sheet = job.snapshot.rows_per_sheet %}
+          {%- set sheet_part = "sheet %d of %d · " % ([(job.rows_done + per_sheet - 1) // per_sheet, 1] | max, (job.rows + per_sheet - 1) // per_sheet) if job.rows and job.rows > per_sheet else "" %}
+          <span class="muted"> · {{ sheet_part }}row {{ "{:,}".format(job.rows_done) }} of {{ "{:,}".format(job.rows or 0) }}</span>
           {%- endif %}
         {%- elif stage.value == "queued" and job.stage.value == "starting" %}
           <span class="muted"> · starting a worker</span>
@@ -41,7 +43,7 @@
     {% if job.fetch_ms is not none %}<dt>Fetch</dt><dd>{{ seconds(job.fetch_ms) }} ({{ job.fetch_method }})</dd>{% endif %}
     {% if job.xlsx_ms is not none %}<dt>Excel</dt><dd>{{ seconds(job.xlsx_ms) }} · {{ size(job.xlsx_bytes) }} · {{ job.sheets }} sheet{{ "s" if job.sheets != 1 }}</dd>{% endif %}
     {% if job.json_ms is not none %}<dt>JSON</dt><dd>{{ seconds(job.json_ms) }} · {{ size(job.json_bytes) }}</dd>{% endif %}
-    {% if job.cleaning_counts %}<dt>Cleaned for Excel</dt><dd>{% for what, count in job.cleaning_counts.items() %}{{ count }} {{ what | replace("_", " ") }}{{ ", " if not loop.last }}{% endfor %}</dd>{% endif %}
+    {% if job.cleaning_counts %}<dt>Cleaned for Excel</dt><dd>{% for what, count in job.cleaning_counts.items() %}{{ "{:,}".format(count) }} value{{ "s" if count != 1 }} {{ cleaning_labels.get(what, what) }}{{ " · " if not loop.last }}{% endfor %}<div class="muted small">The JSON keeps the original values.</div></dd>{% endif %}
     {% if job.worker_pid %}<dt>Worker</dt><dd>process {{ job.worker_pid }}</dd>{% endif %}
   </dl>
 </div>

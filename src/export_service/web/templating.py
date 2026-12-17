@@ -60,4 +60,12 @@ def _size(count: int | None) -> str:
     return str(count)
 
 
-templates.env.globals.update(status_labels=STATUS_LABELS, stage_labels=STAGE_LABELS, seconds=_seconds, size=_size)
+CLEANING_LABELS = {
+    "timezone": "converted to UTC (timezone dropped)",
+    "illegal_characters": "had illegal characters removed",
+    "long_text": "cut to 32,767 characters",
+}
+
+templates.env.globals.update(
+    status_labels=STATUS_LABELS, stage_labels=STAGE_LABELS, cleaning_labels=CLEANING_LABELS, seconds=_seconds, size=_size
+)
