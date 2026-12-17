@@ -34,6 +34,7 @@ def signed_in_account(request: Request) -> Account:
     account = container.auth.account_for_session(account_id) if account_id is not None else None
     if account is None:
         raise LoginRequired()
+    request.state.account = account
     return account
 
 

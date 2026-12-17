@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from export_service.adapters.fakes.authenticator import FakeAuthenticator
 from export_service.adapters.fakes.clock import FakeClock
 from export_service.config import Settings
 from export_service.container import build_container
@@ -42,6 +43,7 @@ def make_settings(var_dir, **overrides):
         "local_admin_initial_password": INITIAL_PASSWORD,
         # TestClient talks plain http, and an http client never sends a Secure cookie back.
         "session_cookie_secure": False,
+        "auth_backend": "fake",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -57,9 +59,21 @@ def clock():
     return FakeClock(datetime(2026, 12, 17, 9, 0, tzinfo=UTC))
 
 
+# People the fake LDAP directory knows: username -> (password, display name, email).
+DIRECTORY = {
+    "jdoe": ("jdoe-pass", "Jane Doe", "jane@corp.example"),
+    "jsmith": ("jsmith-pass", None, None),
+}
+
+
 @pytest.fixture
-def container(settings, clock):
-    return build_container(settings, clock=clock)
+def directory():
+    return FakeAuthenticator(DIRECTORY)
+
+
+@pytest.fixture
+def container(settings, clock, directory):
+    return build_container(settings, clock=clock, authenticator=directory)
 
 
 @pytest.fixture
@@ -74,13 +88,13 @@ def log_in(client, username=LOCAL_ADMIN, password=INITIAL_PASSWORD):
     )
 
 
-def add_ldap_account(container, clock, role, username="jdoe", display_name=None):
-    """An approved LDAP Account. LDAP login arrives in ticket 03, so tests give it a session with act_as."""
+def add_ldap_account(container, clock, role, username="jdoe", display_name=None, status=AccountStatus.APPROVED):
+    """An LDAP Account added straight to the store; give it a session with act_as."""
     return container.accounts.add(
         NewAccount(
             username=username,
             source=AccountSource.LDAP,
-            status=AccountStatus.APPROVED,
+            status=status,
             role=role,
             display_name=display_name,
         ),
@@ -90,3 +104,8 @@ def add_ldap_account(container, clock, role, username="jdoe", display_name=None)
 
 def act_as(client, container, account):
     client.cookies.set("session", container.sessions.issue(account.id))
+
+
+def another_browser(client):
+    """A second client on the same running app, with its own cookies."""
+    return TestClient(client.app)

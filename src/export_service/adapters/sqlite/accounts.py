@@ -9,7 +9,7 @@ from export_service.domain.accounts import Account, AccountSource, AccountStatus
 
 _COLUMNS = (
     "id, username, source, status, role, display_name, email, password_hash, "
-    "must_change_password, last_login_at"
+    "must_change_password, last_login_at, requested_at, decided_by, decided_at"
 )
 
 
@@ -27,7 +27,8 @@ class SqliteAccountRepository:
         with closing(self._db.connect()) as conn:
             cursor = conn.execute(
                 "INSERT INTO accounts (username, source, status, role, display_name, email, "
-                "password_hash, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "password_hash, must_change_password, created_at, requested_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     account.username,
                     account.source.value,
@@ -38,6 +39,7 @@ class SqliteAccountRepository:
                     account.password_hash,
                     int(account.must_change_password),
                     created_at.isoformat(),
+                    _iso(account.requested_at),
                 ),
             )
             new_id = cursor.lastrowid
@@ -54,11 +56,36 @@ class SqliteAccountRepository:
     def record_login(self, account_id: int, at: datetime) -> None:
         self._execute("UPDATE accounts SET last_login_at = ? WHERE id = ?", (at.isoformat(), account_id))
 
-    def set_access(self, account_id: int, status: AccountStatus, role: Role | None) -> None:
+    def set_access(
+        self,
+        account_id: int,
+        status: AccountStatus,
+        role: Role | None,
+        decided_by: int | None = None,
+        decided_at: datetime | None = None,
+    ) -> None:
         self._execute(
-            "UPDATE accounts SET status = ?, role = ? WHERE id = ?",
-            (status.value, role.value if role else None, account_id),
+            "UPDATE accounts SET status = ?, role = ?, decided_by = ?, decided_at = ? WHERE id = ?",
+            (status.value, role.value if role else None, decided_by, _iso(decided_at), account_id),
         )
+
+    def update_profile(self, account_id: int, display_name: str | None, email: str | None) -> None:
+        self._execute(
+            "UPDATE accounts SET display_name = ?, email = ? WHERE id = ?", (display_name, email, account_id)
+        )
+
+    def with_status(self, status: AccountStatus) -> list[Account]:
+        with closing(self._db.connect()) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                f"SELECT {_COLUMNS} FROM accounts WHERE status = ? ORDER BY COALESCE(requested_at, created_at), id",
+                (status.value,),
+            ).fetchall()
+        return [_to_account(row) for row in rows]
+
+    def count_with_status(self, status: AccountStatus) -> int:
+        with closing(self._db.connect()) as conn:
+            return conn.execute("SELECT COUNT(*) FROM accounts WHERE status = ?", (status.value,)).fetchone()[0]
 
     def _execute(self, sql: str, params: tuple) -> None:
         with closing(self._db.connect()) as conn:
@@ -69,6 +96,14 @@ class SqliteAccountRepository:
             conn.row_factory = sqlite3.Row
             row = conn.execute(sql, params).fetchone()
         return _to_account(row) if row else None
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _time(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
 
 
 def _to_account(row: sqlite3.Row) -> Account:
@@ -82,5 +117,8 @@ def _to_account(row: sqlite3.Row) -> Account:
         email=row["email"],
         password_hash=row["password_hash"],
         must_change_password=bool(row["must_change_password"]),
-        last_login_at=datetime.fromisoformat(row["last_login_at"]) if row["last_login_at"] else None,
+        last_login_at=_time(row["last_login_at"]),
+        requested_at=_time(row["requested_at"]),
+        decided_by=row["decided_by"],
+        decided_at=_time(row["decided_at"]),
     )

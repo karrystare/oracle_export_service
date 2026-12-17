@@ -26,3 +26,17 @@ label { display: block; margin-bottom: .9rem; font-size: .85rem; color: var(--mu
 input { display: block; width: 100%; box-sizing: border-box; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--text); }
 button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: .5rem 1rem; font: inherit; cursor: pointer; }
 .soon { opacity: .55; cursor: default; }
+.badge { display: inline-block; min-width: 1.2em; padding: 0 .35em; border-radius: 999px; background: #fff; color: var(--accent); font-size: .75rem; font-weight: 700; text-align: center; }
+.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
+.tabs a { padding: .5rem .9rem; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+table.list { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
+table.list th, table.list td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: .9rem; }
+table.list th { color: var(--muted); font-weight: 600; font-size: .8rem; }
+.actions { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.actions form { display: flex; gap: .3rem; margin: 0; }
+.actions select { padding: .3rem; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.danger { background: transparent; color: var(--error); border: 1px solid var(--error); }
+.notice { padding: .7rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
+.notice.error { background: #fdecea; }

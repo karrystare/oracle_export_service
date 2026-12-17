@@ -42,6 +42,11 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
                 "service started",
                 extra={"var_dir": str(container.paths.var_dir), "schema_version": schema_version},
             )
+            if settings.auth_backend == "fake":
+                logger.warning(
+                    "DEMO MODE: AUTH_BACKEND=fake, so LDAP is not checked. Anyone can ask for access "
+                    "with the demo password; an Admin still has to approve them."
+                )
             yield
             logger.info("service stopping")
         finally:

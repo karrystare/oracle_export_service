@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
+from export_service.adapters.fakes.authenticator import FakeAuthenticator
+from export_service.adapters.ldap.authenticator import LdapAuthenticator, LdapConfig
 from export_service.adapters.runtime.clock import SystemClock
 from export_service.adapters.runtime.environment import RuntimePaths
 from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
@@ -13,6 +15,8 @@ from export_service.config import Settings
 from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
+from export_service.ports.directory import Authenticator
+from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
 from export_service.web.session import SessionCookies
 
@@ -26,11 +30,16 @@ class Container:
     accounts: AccountRepository
     audit: AuditLog
     auth: AuthService
+    access: AccessAdminService
     sessions: SessionCookies
 
 
-def build_container(settings: Settings, clock: Clock | None = None) -> Container:
+def build_container(
+    settings: Settings, clock: Clock | None = None, authenticator: Authenticator | None = None
+) -> Container:
+    """Wire every adapter and service. Tests may pass a fake clock or authenticator."""
     clock = clock or SystemClock()
+    authenticator = authenticator or _authenticator(settings)
     paths = RuntimePaths.under(settings.var_dir)
     database = Database(paths.database_file)
     accounts = SqliteAccountRepository(database)
@@ -46,15 +55,35 @@ def build_container(settings: Settings, clock: Clock | None = None) -> Container
         auth=AuthService(
             accounts=accounts,
             audit=audit,
+            directory=authenticator,
             hasher=Argon2PasswordHasher(),
             clock=clock,
             local_admin_username=settings.local_admin_username,
             local_admin_initial_password=initial_password.get_secret_value() if initial_password else None,
         ),
+        access=AccessAdminService(accounts=accounts, audit=audit, clock=clock),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),
             ttl=timedelta(minutes=settings.session_ttl_minutes),
             clock=clock,
             secure=settings.session_cookie_secure,
         ),
+    )
+
+
+def _authenticator(settings: Settings) -> Authenticator:
+    if settings.auth_backend == "fake":
+        return FakeAuthenticator(any_password=settings.demo_password.get_secret_value())
+    bind_password = settings.ldap_bind_password
+    return LdapAuthenticator(
+        LdapConfig(
+            url=settings.ldap_url or "",
+            use_ssl=settings.ldap_use_ssl,
+            timeout_seconds=settings.ldap_timeout_seconds,
+            user_dn_template=settings.ldap_user_dn_template,
+            bind_dn=settings.ldap_bind_dn,
+            bind_password=bind_password.get_secret_value() if bind_password else None,
+            base_dn=settings.ldap_base_dn,
+            user_filter=settings.ldap_user_filter,
+        )
     )

@@ -34,6 +34,13 @@ class Account:
     password_hash: str | None = None
     must_change_password: bool = False
     last_login_at: datetime | None = None
+    requested_at: datetime | None = None
+    decided_by: int | None = None
+    decided_at: datetime | None = None
+
+    @property
+    def name(self) -> str:
+        return self.display_name or self.username
 
     @property
     def is_local_admin(self) -> bool:
@@ -58,3 +65,4 @@ class NewAccount:
     email: str | None = None
     password_hash: str | None = None
     must_change_password: bool = False
+    requested_at: datetime | None = None

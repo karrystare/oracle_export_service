@@ -1,12 +1,15 @@
-"""Logging in, the Local Admin, and which Account a session belongs to."""
+"""Logging in, the Local Admin, Access Requests, and which Account a session belongs to."""
+
+from dataclasses import dataclass
+from enum import StrEnum
 
 from export_service.domain.accounts import Account, AccountSource, AccountStatus, NewAccount, Role
 from export_service.domain.audit import AuditAction
 from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
+from export_service.ports.directory import Authenticator, DirectoryPerson, DirectoryUnavailable
 from export_service.ports.security import PasswordHasher
-
 
 MIN_PASSWORD_LENGTH = 12
 # A login form can send anything as a username; keep what the Audit Log stores short.
@@ -21,11 +24,26 @@ class PasswordRejected(ValueError):
     """A new password broke a rule; the message says which."""
 
 
+class LoginOutcome(StrEnum):
+    SUCCEEDED = "succeeded"
+    INVALID = "invalid"
+    PENDING = "pending"
+    DENIED = "denied"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class LoginResult:
+    outcome: LoginOutcome
+    account: Account | None = None
+
+
 class AuthService:
     def __init__(
         self,
         accounts: AccountRepository,
         audit: AuditLog,
+        directory: Authenticator,
         hasher: PasswordHasher,
         clock: Clock,
         local_admin_username: str,
@@ -33,12 +51,11 @@ class AuthService:
     ) -> None:
         self._accounts = accounts
         self._audit = audit
+        self._directory = directory
         self._hasher = hasher
         self._clock = clock
         self._local_admin_username = local_admin_username
         self._local_admin_initial_password = local_admin_initial_password
-        # Checked against when the username is unknown, so a wrong username takes as long as a wrong password.
-        self._dummy_hash = hasher.hash("not-a-real-password")
 
     def ensure_local_admin(self) -> None:
         """Create the Local Admin on first start. Later starts never touch its password."""
@@ -61,22 +78,71 @@ class AuthService:
             created_at=self._clock.now(),
         )
 
-    def log_in(self, username: str, password: str, client_ip: str | None = None) -> Account | None:
-        """The Account for these credentials, or None. Only the Local Admin logs in locally.
+    def log_in(self, username: str, password: str, client_ip: str | None = None) -> LoginResult:
+        """Check the credentials: locally for the Local Admin, against LDAP for everyone else.
 
-        Every attempt, successful or not, is written to the Audit Log. The password never is.
+        Every attempt is written to the Audit Log. The password never is.
         """
+        username = username.strip()
+        if username.lower() == self._local_admin_username.lower():
+            return self._local_login(username, password, client_ip)
+        return self._directory_login(username, password, client_ip)
+
+    def _local_login(self, username: str, password: str, client_ip: str | None) -> LoginResult:
         account = self._accounts.get_by_username(username)
-        if account is None:
-            self._hasher.verify(self._dummy_hash, password)
-            return self._refuse(username, None, "unknown_account", client_ip)
-        if not account.is_local_admin or not account.password_hash:
-            self._hasher.verify(self._dummy_hash, password)
-            return self._refuse(username, account, "no_local_password", client_ip)
+        if account is None or not account.password_hash:
+            return self._refuse(LoginOutcome.INVALID, username, account, "no_local_password", client_ip)
         if not self._hasher.verify(account.password_hash, password):
-            return self._refuse(username, account, "wrong_password", client_ip)
+            return self._refuse(LoginOutcome.INVALID, username, account, "wrong_password", client_ip)
+        return self._succeed(account, client_ip)
+
+    def _directory_login(self, username: str, password: str, client_ip: str | None) -> LoginResult:
+        try:
+            person = self._directory.authenticate(username, password)
+        except DirectoryUnavailable:
+            return self._refuse(LoginOutcome.UNAVAILABLE, username, None, "directory_unavailable", client_ip)
+        if person is None:
+            known = self._accounts.get_by_username(username) if username else None
+            return self._refuse(LoginOutcome.INVALID, username, known, "wrong_credentials", client_ip)
+
+        account = self._accounts.get_by_username(person.username)
+        if account is None:
+            account = self._request_access(person, client_ip)
+            return self._refuse(LoginOutcome.PENDING, username, account, "access_pending", client_ip)
+        if (account.display_name, account.email) != (person.display_name, person.email):
+            self._accounts.update_profile(account.id, person.display_name, person.email)
+        if account.status is AccountStatus.PENDING:
+            return self._refuse(LoginOutcome.PENDING, username, account, "access_pending", client_ip)
         if not account.can_use_service:
-            return self._refuse(username, account, "account_not_approved", client_ip)
+            return self._refuse(LoginOutcome.DENIED, username, account, "access_denied", client_ip)
+        return self._succeed(account, client_ip)
+
+    def _request_access(self, person: DirectoryPerson, client_ip: str | None) -> Account:
+        """The first successful LDAP login of someone unknown creates their Access Request."""
+        now = self._clock.now()
+        account = self._accounts.add(
+            NewAccount(
+                username=person.username,
+                source=AccountSource.LDAP,
+                status=AccountStatus.PENDING,
+                role=None,
+                display_name=person.display_name,
+                email=person.email,
+                requested_at=now,
+            ),
+            created_at=now,
+        )
+        self._audit.record(
+            now,
+            account.id,
+            AuditAction.ACCESS_REQUESTED,
+            target_type="account",
+            target_id=account.id,
+            details={"username": account.username, "client_ip": client_ip},
+        )
+        return account
+
+    def _succeed(self, account: Account, client_ip: str | None) -> LoginResult:
         now = self._clock.now()
         self._accounts.record_login(account.id, now)
         self._audit.record(
@@ -87,9 +153,16 @@ class AuthService:
             target_id=account.id,
             details={"username": account.username, "client_ip": client_ip},
         )
-        return account
+        return LoginResult(LoginOutcome.SUCCEEDED, account)
 
-    def _refuse(self, username: str, account: Account | None, reason: str, client_ip: str | None) -> None:
+    def _refuse(
+        self,
+        outcome: LoginOutcome,
+        username: str,
+        account: Account | None,
+        reason: str,
+        client_ip: str | None,
+    ) -> LoginResult:
         self._audit.record(
             self._clock.now(),
             None,
@@ -98,7 +171,7 @@ class AuthService:
             target_id=account.id if account else None,
             details={"username": username[:_MAX_AUDITED_USERNAME], "reason": reason, "client_ip": client_ip},
         )
-        return None
+        return LoginResult(outcome, account)
 
     def change_password(self, account_id: int, new_password: str, confirm_password: str) -> None:
         """Set a new password. Raises PasswordRejected with a message the person can act on."""

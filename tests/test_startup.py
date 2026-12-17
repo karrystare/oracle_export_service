@@ -4,6 +4,8 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+import pytest
+from conftest import make_settings
 from fastapi.testclient import TestClient
 
 from export_service.adapters.sqlite.migrations import current_version
@@ -60,3 +62,25 @@ def test_startup_brings_the_database_up_to_the_latest_migration(settings, var_di
 
     with closing(sqlite3.connect(var_dir / "app.db")) as conn:
         assert current_version(conn) == MIGRATIONS[-1].version
+
+
+@pytest.mark.parametrize(
+    "ldap",
+    [{}, {"ldap_url": "ldap://dc.corp"}, {"ldap_url": "ldap://dc.corp", "ldap_bind_dn": "cn=svc"}],
+    ids=["no-url", "no-way-to-find-people", "search-half-configured"],
+)
+def test_ldap_settings_must_say_how_to_find_people(var_dir, ldap):
+    with pytest.raises(ValueError, match="LDAP_"):
+        make_settings(var_dir, auth_backend="ldap", **ldap)
+
+
+@pytest.mark.parametrize(
+    "ldap",
+    [
+        {"ldap_user_dn_template": "cn={username},ou=people,dc=corp"},
+        {"ldap_bind_dn": "cn=svc", "ldap_bind_password": "x", "ldap_base_dn": "dc=corp"},
+    ],
+    ids=["direct-bind", "search-then-bind"],
+)
+def test_either_ldap_login_method_is_accepted(var_dir, ldap):
+    assert make_settings(var_dir, auth_backend="ldap", ldap_url="ldap://dc.corp", **ldap).auth_backend == "ldap"

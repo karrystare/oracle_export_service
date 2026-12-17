@@ -32,4 +32,13 @@ MIGRATIONS: list[Migration] = [
         CREATE INDEX audit_log_ts ON audit_log (ts);
         """,
     ),
+    Migration(
+        2,
+        """
+        ALTER TABLE accounts ADD COLUMN requested_at TEXT;
+        ALTER TABLE accounts ADD COLUMN decided_by INTEGER REFERENCES accounts (id);
+        ALTER TABLE accounts ADD COLUMN decided_at TEXT;
+        CREATE INDEX accounts_status ON accounts (status);
+        """,
+    ),
 ]

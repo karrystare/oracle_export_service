@@ -1,8 +1,9 @@
 """Service settings, read from environment variables or a `.env` file."""
 
 from pathlib import Path
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The folder that holds the package's parent folder: the project root in a
@@ -29,6 +30,35 @@ class Settings(BaseSettings):
     # Used only the first time the service starts, to create the Local Admin.
     local_admin_initial_password: SecretStr | None = None
 
+    # Who people are. "fake" is for demo mode and tests: no LDAP server needed.
+    auth_backend: Literal["ldap", "fake"] = "ldap"
+    ldap_url: str | None = None
+    ldap_use_ssl: bool = False
+    ldap_timeout_seconds: float = 10
+    # Either a direct bind, built from this template ("{username}" is replaced) ...
+    ldap_user_dn_template: str | None = None
+    # ... or a service account that searches for the person first.
+    ldap_bind_dn: str | None = None
+    ldap_bind_password: SecretStr | None = None
+    ldap_base_dn: str | None = None
+    ldap_user_filter: str = "(sAMAccountName={username})"
+    # With AUTH_BACKEND=fake, any username logs in with this password (and still needs approval).
+    demo_password: SecretStr = SecretStr("demo")
+
     log_level: str = "INFO"
     log_file_max_bytes: int = 10 * 1024 * 1024
     log_file_backups: int = 5
+
+    @model_validator(mode="after")
+    def _ldap_is_configured(self) -> Self:
+        if self.auth_backend != "ldap":
+            return self
+        if not self.ldap_url:
+            raise ValueError("LDAP_URL is required when AUTH_BACKEND=ldap.")
+        searches = self.ldap_bind_dn and self.ldap_bind_password and self.ldap_base_dn
+        if not self.ldap_user_dn_template and not searches:
+            raise ValueError(
+                "Set LDAP_USER_DN_TEMPLATE for a direct bind, or LDAP_BIND_DN, LDAP_BIND_PASSWORD "
+                "and LDAP_BASE_DN to search first."
+            )
+        return self
