@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from export_service.container import Container
 from export_service.domain.accounts import Account
 from export_service.domain.jobs import JobStatus, OutputKind
-from export_service.domain.ramp import DEFAULT_STEPS, RampTest, parse_row_counts
+from export_service.domain.ramp import DEFAULT_STEPS, RampTest, is_narrowing_step, parse_row_counts
 from export_service.services.jobs import DefinitionNotRunnable, JobsStopping
 from export_service.services.ramp import RampRefused
 from export_service.web.charts import ramp_chart, short_rows
@@ -32,6 +32,7 @@ def setup_page(
         "steps": ", ".join(short_rows(count) for count in DEFAULT_STEPS),
         "memory_cap_gb": f"{container.ramps.default_memory_cap() / GB:.1f}",
         "outputs": {"xlsx"} if definition.output_xlsx else {"json"},
+        "narrow_down": False,
         "params": {},
     }
     return _setup(request, account, container, definition, form)
@@ -50,6 +51,7 @@ async def start_ramp_test(
         "steps": str(data.get("steps", "")),
         "memory_cap_gb": str(data.get("memory_cap_gb", "")),
         "outputs": {str(value) for value in data.getlist("output") if value},
+        "narrow_down": bool(data.get("narrow_down")),
         "params": {key[len(PARAM_PREFIX):]: str(value) for key, value in data.items() if key.startswith(PARAM_PREFIX)},
     }
     try:
@@ -57,7 +59,7 @@ async def start_ramp_test(
         cap = _gigabytes(form["memory_cap_gb"])
         outputs = {OutputKind(value) for value in form["outputs"] if value in OutputKind._value2member_map_}
         ramp = await run_in_threadpool(container.ramps.start, account, definition_id, form["params"], steps, cap,
-                                       outputs)
+                                       outputs, form["narrow_down"])
     except (ValueError, RampRefused) as problem:
         return _setup(request, account, container, definition, form, error=str(problem), status_code=400)
     except DefinitionNotRunnable:
@@ -105,11 +107,26 @@ def cancel_ramp_test(
     return RedirectResponse(f"/ramp-tests/{ramp_test_id}", status_code=303)
 
 
+@router.post("/ramp-tests/{ramp_test_id:int}/narrow-down")
+def narrow_down_ramp_test(
+    ramp_test_id: int, account: Account = Depends(admin_account), container: Container = Depends(get_container),
+) -> Response:
+    if container.ramps.get(ramp_test_id) is None:
+        raise HTTPException(404)
+    try:
+        container.ramps.narrow_down(account, ramp_test_id)
+    except RampRefused as refused:
+        raise HTTPException(409, str(refused)) from None
+    except JobsStopping:
+        raise HTTPException(503, "The service is shutting down; try again in a minute.") from None
+    return RedirectResponse(f"/ramp-tests/{ramp_test_id}", status_code=303)
+
+
 def _setup(request, account, container, definition, form, error=None, status_code=200) -> HTMLResponse:
     return templates.TemplateResponse(
         request, "ramp_setup.html",
         {"account": account, "definition": definition, "form": form, "error": error,
-         "default_cap": container.ramps.default_memory_cap()},
+         "default_cap": container.ramps.default_memory_cap(), "resolution": container.ramps.narrow_resolution},
         status_code=status_code,
     )
 
@@ -125,6 +142,8 @@ def _ramp_context(container: Container, account: Account, ramp_test_id: int) -> 
         "steps": steps,
         "chart": ramp_chart(ramp, steps),
         "running_text": _running_text(ramp, steps),
+        "can_narrow_down": account.is_admin and container.ramps.can_narrow_down(ramp),
+        "resolution": container.ramps.narrow_resolution,
         "server_ram": next((job.host_total_mem for job in steps if job.host_total_mem), None),
     }
 
@@ -136,6 +155,11 @@ def _running_text(ramp: RampTest, steps) -> str | None:
     if current is None:
         return "Starting…"
     retry = " (retry)" if current.retry_of_job_id else ""
+    if is_narrowing_step(ramp.steps, current):
+        step = f"step {current.ramp_step_no} ({current.row_limit:,} rows){retry}"
+        if current.status is JobStatus.QUEUED:
+            return f"Narrowing: {step}: waiting for an idle server…"
+        return f"Narrowing: running {step}…"
     if current.status is JobStatus.QUEUED:
         return (f"Step {current.ramp_step_no} of {len(ramp.steps)} ({current.row_limit:,} rows){retry}: "
                 "waiting for an idle server…")

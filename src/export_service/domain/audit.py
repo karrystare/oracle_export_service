@@ -19,6 +19,7 @@ class AuditAction(StrEnum):
     DEFINITION_DELETED = "definition_deleted"
     JOB_CANCELLED = "job_cancelled"
     RAMP_TEST_STARTED = "ramp_test_started"
+    RAMP_TEST_NARROWED = "ramp_test_narrowed"
 
 
 @dataclass(frozen=True)

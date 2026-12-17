@@ -13,6 +13,9 @@ from enum import StrEnum
 from export_service.domain.jobs import DefinitionSnapshot, Job, JobStatus
 from export_service.domain.units import format_bytes
 
+# Narrowing stops once the last pass and the first failure are fewer rows apart than this.
+NARROW_RESOLUTION = 50_000
+
 DEFAULT_STEPS = [100_000, 250_000, 500_000, 1_000_000, 1_500_000, 2_000_000, 3_000_000, 5_000_000]
 
 # A resource ran out: these, and only these, mark the Ceiling.
@@ -100,8 +103,83 @@ def parse_row_counts(text: str) -> list[int]:
     return sorted(counts)
 
 
-def next_move(steps: list[int], jobs: list[Job]) -> Move:
-    """What the Ramp Test does next, given its planned row counts and its step Jobs (oldest first)."""
+def next_move(steps: list[int], jobs: list[Job], narrow_down: bool = False,
+              resolution: int = NARROW_RESOLUTION) -> Move:
+    """What the Ramp Test does next, given its planned row counts and its step Jobs (oldest first).
+
+    With narrow_down, a Ceiling Failure is followed by narrowing steps (numbered after the planned
+    ones), each halfway between the last pass and the first failure, until the gap is under resolution.
+    """
+    move = _planned_move(steps, jobs)
+    if narrow_down and isinstance(move, Finish) and move.status is RampStatus.CEILING_FOUND:
+        return _narrow(steps, jobs, move, resolution, stop=None)
+    return move
+
+
+def settle(steps: list[int], jobs: list[Job], why: str, narrow_down: bool = False,
+           resolution: int = NARROW_RESOLUTION) -> Finish | None:
+    """The Ramp Test has to stop now, for `why`: what it can still claim.
+
+    A test that was narrowing keeps the range it found; one still on its planned steps claims nothing (None).
+    """
+    move = _planned_move(steps, jobs)
+    if not isinstance(move, Finish):
+        return None
+    if narrow_down and move.status is RampStatus.CEILING_FOUND:
+        return _narrow(steps, jobs, move, resolution, stop=f"{why}.")
+    return move
+
+
+def is_narrowing_step(steps: list[int], job: Job) -> bool:
+    return (job.ramp_step_no or 0) > len(steps)
+
+
+def _narrow(steps: list[int], jobs: list[Job], found: Finish, resolution: int, stop: str | None) -> Move:
+    low, high = found.last_pass_rows or 0, found.first_fail_rows
+    failed = _final_try(jobs, steps.index(high) + 1)  # what ran out, for the headline
+    step_no = len(steps)
+    while high - low >= resolution:
+        step_no += 1
+        rows = low + (high - low) // 2
+        attempts = [job for job in jobs if job.ramp_step_no == step_no]
+        latest = attempts[-1] if attempts else None
+        if latest is None or not latest.status.is_finished:
+            if stop:
+                return _narrowed(low, high, failed, stop)
+            return RunStep(step_no, rows) if latest is None else Wait()
+        status = latest.status
+        if status is JobStatus.SUCCEEDED and (latest.rows or 0) >= rows:
+            low = rows
+        elif status in CEILING_FAILURES:
+            high, failed = rows, latest
+        elif status is JobStatus.SUCCEEDED:
+            return _narrowed(low, high, failed, f"step {step_no} ({rows:,} rows) returned only "
+                                                f"{latest.rows or 0:,} rows.")
+        elif status is JobStatus.CANCELLED:
+            return _narrowed(low, high, failed, latest.error_message or "Cancelled.")
+        elif len(attempts) < 2:
+            if stop:
+                return _narrowed(low, high, failed, stop)
+            return RunStep(step_no, rows, retry_of_job_id=latest.id)
+        else:
+            return _narrowed(low, high, failed, stop or f"step {step_no} ({rows:,} rows) failed twice, last with: "
+                                                        f"{latest.error_message or status.value}")
+    return _narrowed(low, high, failed, None)
+
+
+def _narrowed(low: int, high: int, failed: Job, incomplete: str | None) -> Finish:
+    last_pass = low or None
+    text = _ceiling_text(last_pass, high, failed)
+    if incomplete:
+        text += f" Narrowing incomplete: {incomplete}"
+    return Finish(RampStatus.CEILING_FOUND, last_pass, high, text)
+
+
+def _final_try(jobs: list[Job], step_no: int) -> Job:
+    return [job for job in jobs if job.ramp_step_no == step_no][-1]
+
+
+def _planned_move(steps: list[int], jobs: list[Job]) -> Move:
     last_pass = None
     for step_no, rows in enumerate(steps, start=1):
         attempts = [job for job in jobs if job.ramp_step_no == step_no]

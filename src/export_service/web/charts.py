@@ -57,10 +57,12 @@ def ramp_chart(ramp: RampTest, steps: list[Job], width: int = 640, height: int =
     def y_of(count: float) -> float:
         return bottom - (bottom - top) * count / top_bytes
 
-    slots = max(len(ramp.steps), 1)
+    # One slot per row count, planned or narrowing, in row order: a step's x is its count's place.
+    counts = sorted(set(ramp.steps) | {job.row_limit or 0 for job in measured})
+    slots = max(len(counts), 1)
     points = []
-    for job in measured:
-        x = left + (right - left) * (job.ramp_step_no - 0.5) / slots
+    for job in sorted(measured, key=lambda job: job.row_limit or 0):
+        x = left + (right - left) * (counts.index(job.row_limit or 0) + 0.5) / slots
         peak = job.peak_rss_bytes or 0
         points.append(Point(x, y_of(peak), short_rows(job.row_limit or 0), format_bytes(peak) if peak else "—",
                             job.status is JobStatus.SUCCEEDED))

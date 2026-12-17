@@ -218,3 +218,43 @@ def test_every_step_shows_it_ran_with_no_other_job(client, container, admin, def
     row = re.search(r'<tr data-step="1">(.*?)</tr>', text(client.get(f"/ramp-tests/{ramp_id}")), re.S).group(1)
 
     assert re.search(r"<td[^>]*>\s*0\s*</td>", row), "Other jobs running: 0"
+
+
+def test_narrow_down_can_be_ticked_at_setup(client, container, admin, definition, job_runner):
+    act_as(client, container, admin)
+    assert 'name="narrow_down"' in text(client.get(f"/definitions/{definition.id}/ramp-test"))
+
+    ramp_id = ramp_id_from(start_from_page(client, definition, narrow_down="on"))
+
+    assert container.ramps.get(ramp_id).narrow_down
+
+
+def chart_row_labels(page: str) -> list[str]:
+    """The row counts under the chart's points, left to right."""
+    found = re.findall(r'<text x="([\d.]+)" y="[\d.]+" text-anchor="middle" class="axis">([^<]+)</text>', page)
+    return [label for _, label in sorted((float(x), label) for x, label in found) if label != "rows exported"]
+
+
+def test_a_ceiling_can_be_narrowed_down_later_from_the_result_page(client, container, admin, user, definition,
+                                                                   job_runner):
+    act_as(client, container, admin)
+    ramp_id = ramp_id_from(start_from_page(client, definition, steps="1M 1.5M"))
+    pass_step(job_runner, container.ramps.steps(ramp_id)[-1])
+    fail_step(job_runner, container.ramps.steps(ramp_id)[-1], JobStatus.FAILED_OOM)
+    assert f'action="/ramp-tests/{ramp_id}/narrow-down"' in client.get(f"/ramp-tests/{ramp_id}").text
+
+    act_as(client, container, user)
+    assert "/narrow-down" not in client.get(f"/ramp-tests/{ramp_id}").text
+    assert client.post(f"/ramp-tests/{ramp_id}/narrow-down", follow_redirects=False).status_code == 403
+
+    act_as(client, container, admin)
+    response = client.post(f"/ramp-tests/{ramp_id}/narrow-down", follow_redirects=False)
+    assert response.status_code == 303
+    assert client.post(f"/ramp-tests/{ramp_id}/narrow-down", follow_redirects=False).status_code == 409
+    pass_step(job_runner, container.ramps.steps(ramp_id)[-1])  # step 3: 1.25M passes
+
+    page = text(client.get(f"/ramp-tests/{ramp_id}"))
+    assert "narrowing" in re.search(r'<tr data-step="3">(.*?)</tr>', page, re.S).group(1)
+    assert "narrowing" not in re.search(r'<tr data-step="2">(.*?)</tr>', page, re.S).group(1)
+    assert "Narrowing: step 4 (1,375,000 rows): waiting for an idle server" in page
+    assert chart_row_labels(page) == ["1M", "1.25M", "1.5M"], "points stand in row order"

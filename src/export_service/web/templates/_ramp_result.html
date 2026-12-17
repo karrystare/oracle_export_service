@@ -10,6 +10,13 @@
       {% endif %}
     {% else %}
       <p class="outcome">{{ ramp.outcome_text }}</p>
+      {% if can_narrow_down %}
+      <form method="post" action="/ramp-tests/{{ ramp.id }}/narrow-down" class="actions no-print">
+        <button type="submit" class="secondary">Narrow down</button>
+        <span class="muted small">Runs extra steps between {{ "{:,}".format(ramp.last_pass_rows or 0) }} and
+          {{ "{:,}".format(ramp.first_fail_rows) }} rows until they are fewer than {{ "{:,}".format(resolution) }} apart.</span>
+      </form>
+      {% endif %}
     {% endif %}
   </div>
 
@@ -47,7 +54,7 @@
     <tbody>
     {% for job in steps %}
       <tr data-step="{{ job.ramp_step_no }}">
-        <td><a href="/jobs/{{ job.id }}">{{ job.ramp_step_no }}</a>{% if job.retry_of_job_id %} <span class="muted small">retry</span>{% endif %}</td>
+        <td><a href="/jobs/{{ job.id }}">{{ job.ramp_step_no }}</a>{% if job.ramp_step_no > ramp.steps | length %} <span class="tag">narrowing</span>{% endif %}{% if job.retry_of_job_id %} <span class="muted small">retry</span>{% endif %}</td>
         <td>{{ "{:,}".format(job.row_limit or 0) }}{% if job.rows is not none and job.rows != job.row_limit %}<div class="muted small">got {{ "{:,}".format(job.rows) }}</div>{% endif %}</td>
         <td>{{ seconds(job.fetch_ms) }}</td>
         {% if xlsx %}<td>{{ seconds(job.xlsx_ms) }}</td>{% endif %}

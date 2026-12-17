@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     oracle_fetch_method: Literal["read_sql", "arrow"] = "read_sql"
     # Rows per round trip to Oracle.
     oracle_fetch_arraysize: int = Field(default=5000, ge=1)
+    # Ramp Tests: narrowing down stops once the last pass and the first failure are fewer rows apart than this.
+    narrow_resolution: int = Field(default=50_000, ge=1)
     # With DATA_SOURCE=fake, every query returns this many made-up rows and columns.
     fake_rows: int = Field(default=100_000, ge=0)
     fake_columns: int = Field(default=12, ge=1)
