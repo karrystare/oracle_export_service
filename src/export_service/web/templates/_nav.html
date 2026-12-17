@@ -1,0 +1,24 @@
+{# Navigation for logged-in pages. Items not built yet are shown without a link. #}
+{% set items = [
+  ("Dashboard", "/", true, false),
+  ("Definitions", "/definitions", false, false),
+  ("Jobs", "/jobs", false, false),
+  ("Ramp tests", "/ramp-tests", false, false),
+  ("Users", "/users", true, true),
+] %}
+<nav class="top" aria-label="Main">
+  <strong>Export Service</strong>
+  {% for label, href, ready, admin_only in items %}
+    {% if not admin_only or account.is_admin %}
+      {% if ready %}
+        <a href="{{ href }}"{% if active == href %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% else %}
+        <span class="soon" title="Coming in a later ticket">{{ label }}</span>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+  <span class="who">
+    <span>{{ account.display_name or account.username }} · {{ account.role.value | capitalize }}</span>
+    <form method="post" action="/logout"><button type="submit">Log out</button></form>
+  </span>
+</nav>

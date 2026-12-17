@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from export_service.adapters.runtime.environment import prepare_runtime
 from export_service.config import Settings
@@ -13,6 +14,10 @@ from export_service.observability.access_log import AccessLogMiddleware
 from export_service.observability.logging_setup import configure_logging
 from export_service.observability.request_context import RequestIdMiddleware
 from export_service.web import health
+from export_service.web.api import me
+from export_service.web.errors import install_access_handlers
+from export_service.web.pages import auth, dashboard, users
+from export_service.web.templating import STATIC_DIR
 
 logger = logging.getLogger("export_service")
 
@@ -32,6 +37,7 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
         )
         try:
             schema_version = container.database.initialise()
+            container.auth.ensure_local_admin()
             logger.info(
                 "service started",
                 extra={"var_dir": str(container.paths.var_dir), "schema_version": schema_version},
@@ -47,5 +53,11 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
     # before the access log line is written.
     app.add_middleware(AccessLogMiddleware)
     app.add_middleware(RequestIdMiddleware)
+    install_access_handlers(app)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(dashboard.router)
+    app.include_router(users.router)
+    app.include_router(me.router)
     return app

@@ -320,14 +320,14 @@ app/
 
 | Table | Key columns |
 |---|---|
-| `users` | id, username (unique), source (`local`/`ldap`), display_name, email, role (`admin`/`user`/null), status (`pending`/`approved`/`rejected`/`disabled`), password_hash (local only), must_change_password, requested_at, decided_by, decided_at, last_login_at |
+| `accounts` | id, username (unique, case-insensitive), source (`local`/`ldap`), display_name, email, role (`admin`/`user`/null), status (`pending`/`approved`/`rejected`/`disabled`), password_hash (local only), must_change_password, requested_at, decided_by, decided_at, last_login_at |
 | `definitions` | id, name (unique among non-deleted), description, connection_name, sql_text, output_xlsx, output_json, template_blob, template_filename, template_sha256, target_sheet, start_cell, write_headers, rows_per_sheet, created_by/at, updated_by/at, deleted_at |
 | `schedules` | id, definition_id (unique), cron_expr, enabled, param_values (JSON: fixed text or date tokens), next_run_at, last_job_id, updated_by, updated_at |
 | `latest_outputs` | definition_id + output_type (`xlsx`/`json`) (unique pair), file_path (relative to `OUTPUT_DIR`), size_bytes, sha256, job_id, produced_at |
 | `jobs` | id, kind (`export`/`ramp_step`/`scheduled`), definition_id, definition_snapshot (JSON), params (JSON, the resolved values), requested_by (null for Scheduler), schedule_id, is_catch_up, ramp_test_id, ramp_step_no, row_limit, status, stage, error_type, error_message, queued_at, started_at, finished_at, rows, columns, sheets, fetch_ms, xlsx_ms, json_ms, peak_rss_bytes, memory_cap_bytes, rows_done_at_failure, xlsx_bytes, json_bytes, host_total_mem, host_avail_mem_at_start, concurrent_jobs_at_start, worker_pid, fetch_method, cleaning_counts (JSON), retry_of_job_id. **Status values:** `queued`, `running`, `succeeded`, `skipped`, `failed_disk`, `failed_oom`, `failed_killed`, `failed_oracle_limit`, `failed_error`, `failed_timeout`, `failed_restart`, `failed_shutdown`, `cancelled`. |
 | `job_events` | id, job_id, ts, stage, message, rss_bytes, rows_done. This is the progress and memory timeline, sampled about once a second. |
 | `ramp_tests` | id, definition_id, definition_snapshot, params, steps (JSON list), memory_cap_bytes, narrow_down, fetch_method, status (`waiting_for_idle`, `running`, `ceiling_found`, `table_exhausted`, `inconclusive`, `cancelled`, `interrupted`), created_by, started_at, finished_at, last_pass_rows, first_fail_rows, outcome_text, is_demo |
-| `audit_log` | id, ts, actor_user_id, action, target_type, target_id, details (JSON) |
+| `audit_log` | id, ts, actor_account_id, action, target_type, target_id, details (JSON) |
 | `http_metrics` | minute, route, method, status_class, count, total_ms, max_ms. These are per-minute aggregates and are kept small. |
 | `schema_version` | the version number used by migrations |
 

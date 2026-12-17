@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The folder that holds the package's parent folder: the project root in a
@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     port: int = 8000
 
     var_dir: Path = Field(default=APP_HOME / "var")
+
+    # Signs session cookies. Keep it secret and stable: changing it logs everyone out.
+    app_secret_key: SecretStr
+    session_ttl_minutes: int = 480
+    session_cookie_secure: bool = True
+
+    local_admin_username: str = "admin"
+    # Used only the first time the service starts, to create the Local Admin.
+    local_admin_initial_password: SecretStr | None = None
 
     log_level: str = "INFO"
     log_file_max_bytes: int = 10 * 1024 * 1024

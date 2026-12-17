@@ -6,9 +6,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from export_service.adapters.sqlite.database import Database
-from export_service.adapters.sqlite.migrations import Migration, current_version
-from export_service.container import build_container
+from export_service.adapters.sqlite.migrations import current_version
+from export_service.adapters.sqlite.schema import MIGRATIONS
 from export_service.main import create_app
 
 
@@ -57,14 +56,7 @@ def test_startup_creates_the_database_in_wal_mode(settings, var_dir):
 
 
 def test_startup_brings_the_database_up_to_the_latest_migration(settings, var_dir):
-    container = build_container(settings)
-    container.database = Database(
-        container.paths.database_file,
-        migrations=[Migration(1, "CREATE TABLE probe (x TEXT);")],
-    )
-
-    with TestClient(create_app(settings, container)):
-        pass
+    start_app(settings)
 
     with closing(sqlite3.connect(var_dir / "app.db")) as conn:
-        assert current_version(conn) == 1
+        assert current_version(conn) == MIGRATIONS[-1].version
