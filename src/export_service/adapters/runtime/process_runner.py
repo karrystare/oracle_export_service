@@ -1,7 +1,8 @@
 """Runs each Job in a fresh child process (ADR 0003), at most max_workers at once.
 
-- A dispatcher thread starts queued Jobs when a slot is free and the server has at least
-  min_free_memory available.
+- A dispatcher thread starts queued Jobs in order when a slot is free and the server has at least
+  min_free_memory available. An exclusive Job (a Ramp Step) waits at the head of the queue for
+  every running Job to end, holding back the Jobs behind it, and nothing starts while it runs.
 - Each Worker gets a Windows Job Object limiting its committed memory to the Job's Memory Cap.
 - A watchdog thread samples every Worker's private memory, and kills a Worker that goes over its
   cap or runs longer than job_max_seconds.
@@ -95,6 +96,7 @@ class ProcessJobRunner:
             queued = next((request for request in self._pending if request.job_id == job_id), None)
             if queued is not None:
                 self._pending.remove(queued)
+                self._changed.notify_all()  # it may have been holding back the queue
             worker = self._workers.get(job_id)
         if queued is not None:
             self._emit(replace(reason, message="Cancelled before it started."))
@@ -129,7 +131,7 @@ class ProcessJobRunner:
     def _dispatch(self) -> None:
         while True:
             with self._changed:
-                while not self._stopping and (not self._pending or len(self._workers) >= self._max_workers):
+                while not self._stopping and not self._may_start_next():
                     self._changed.wait()
                 if self._stopping:
                     return
@@ -139,12 +141,20 @@ class ProcessJobRunner:
                     self._changed.wait(timeout=0.5)
                 continue
             with self._changed:
-                if self._stopping or not self._pending:
+                if self._stopping or not self._may_start_next():
                     continue
                 request = self._pending.popleft()
                 worker = _Worker(request, running_jobs=len(self._workers) + 1)
                 self._workers[request.job_id] = worker
             self._launch(worker)
+
+    def _may_start_next(self) -> bool:
+        """Call with the lock held."""
+        if not self._pending or len(self._workers) >= self._max_workers:
+            return False
+        if any(worker.request.exclusive for worker in self._workers.values()):
+            return False
+        return not (self._pending[0].exclusive and self._workers)
 
     def _launch(self, worker: _Worker) -> None:
         request = worker.request

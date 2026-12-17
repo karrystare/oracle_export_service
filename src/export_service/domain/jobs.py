@@ -87,6 +87,8 @@ class ExportRequest:
     keep_outputs: bool = True
     # The Worker is killed (and, on Windows, limited) at this much private memory.
     memory_cap_bytes: int | None = None
+    # Ramp Steps: start only on an idle server, and start nothing else until done.
+    exclusive: bool = False
 
 
 @dataclass(frozen=True)

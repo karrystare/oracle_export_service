@@ -20,6 +20,12 @@
     {% endfor %}
   </ol>
 
+  {% if held_by_ramp %}
+    <p class="notice" data-held-by-ramp>Queued: ramp test in progress
+      (<a href="/ramp-tests/{{ held_by_ramp.id }}">Ramp Test {{ held_by_ramp.id }}</a>). Each of its steps runs with
+      the server to itself; this Job starts as soon as the current step ends.</p>
+  {% endif %}
+
   {% if account.is_admin and not job.status.is_finished %}
     <form method="post" action="/jobs/{{ job.id }}/cancel" class="actions">
       <button type="submit" class="secondary">Cancel this Job</button>

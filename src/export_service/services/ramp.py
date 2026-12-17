@@ -48,6 +48,7 @@ class RampService:
         # The Template as it was when each running test started: part of its Snapshot.
         self._templates: dict[int, bytes | None] = {}
         self._lock = threading.RLock()
+        jobs.when_started(self.on_job_started)
         jobs.when_finished(self.on_job_finished)
 
     def default_memory_cap(self) -> int:
@@ -83,6 +84,10 @@ class RampService:
         if OutputKind.XLSX in outputs and not definition.output_xlsx:
             raise RampRefused("This Definition has no Excel Template, so Excel can't be measured.")
         self._jobs.ensure_accepting()
+        active = self.active()
+        if active is not None:
+            raise RampRefused(f"Ramp Test {active.id} is still running. Only one runs at a time, so each step "
+                              "can have the server to itself: wait for it to end, or cancel it.")
 
         snapshot = replace(snapshot_of(definition), output_xlsx=OutputKind.XLSX in outputs,
                            output_json=OutputKind.JSON in outputs)
@@ -103,6 +108,11 @@ class RampService:
 
     def get(self, ramp_test_id: int) -> RampTest | None:
         return self._ramps.get(ramp_test_id)
+
+    def active(self) -> RampTest | None:
+        """The Ramp Test still running, if any: there is at most one."""
+        unfinished = self._ramps.unfinished()
+        return unfinished[0] if unfinished else None
 
     def list(self) -> list[RampTest]:
         return self._ramps.list()
@@ -134,6 +144,14 @@ class RampService:
                                outcome_text="Interrupted: the service restarted. No ceiling is claimed.")
         return len(unfinished)
 
+    def on_job_started(self, job: Job) -> None:
+        if job.kind is not JobKind.RAMP_STEP or job.ramp_test_id is None:
+            return
+        with self._lock:
+            ramp = self._ramps.get(job.ramp_test_id)
+            if ramp is not None and not ramp.status.is_finished:
+                self._ramps.update(ramp.id, status=RampStatus.RUNNING)
+
     def on_job_finished(self, job: Job) -> None:
         if job.kind is not JobKind.RAMP_STEP or job.ramp_test_id is None:
             return
@@ -145,6 +163,8 @@ class RampService:
     def _advance(self, ramp: RampTest) -> None:
         move = next_move(ramp.steps, self.steps(ramp.id))
         if isinstance(move, RunStep):
+            # Set before the step is queued: the runner may start it at once, from another thread.
+            self._ramps.update(ramp.id, status=RampStatus.WAITING_FOR_IDLE)
             self._jobs.run_ramp_step(ramp, move.step_no, move.rows, self._templates.get(ramp.id),
                                      retry_of_job_id=move.retry_of_job_id)
         elif isinstance(move, Finish):
