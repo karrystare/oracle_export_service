@@ -35,6 +35,8 @@ NETWORK = {
 CLIENT_MISSING = {"DPI-1047"}
 
 _CODE = re.compile(r"\b(ORA|DPI|DPY)-(\d{1,5})\b")
+# A Ramp Step's row limit. Starts with a letter, as Oracle bind names must; unlikely to clash with a Parameter.
+ROW_LIMIT_BIND = "ramp__row_limit"
 
 
 class OracleClientUnavailable(RuntimeError):
@@ -143,6 +145,12 @@ class OracleClient:
         self._ready = True
 
 
+def limit_rows(sql: str, params: dict, row_limit: int) -> tuple[str, dict]:
+    """The first row_limit rows of the query. ROWNUM works on every Oracle version."""
+    body = sql.rstrip().rstrip(";").rstrip()
+    return f"SELECT * FROM (\n{body}\n) WHERE ROWNUM <= :{ROW_LIMIT_BIND}", {**params, ROW_LIMIT_BIND: row_limit}
+
+
 class OracleDataSource:
     def __init__(self, client: OracleClient, connection_name: str | None, dsn: str | None, user: str | None,
                  password: str | None, fetch_method: FetchMethod = "read_sql") -> None:
@@ -156,7 +164,7 @@ class OracleDataSource:
 
     def fetch(self, sql: str, params: dict[str, str], row_limit: int | None = None) -> pd.DataFrame:
         if row_limit is not None:
-            raise NotImplementedError("Row limits arrive with Ramp Tests.")
+            sql, params = limit_rows(sql, params, row_limit)
         connection = self._client.connect(self._dsn, self._user, self._password)
         started = time.monotonic()
         try:

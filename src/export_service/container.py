@@ -19,6 +19,7 @@ from export_service.adapters.sqlite.audit import SqliteAuditLog
 from export_service.adapters.sqlite.database import Database
 from export_service.adapters.sqlite.definitions import SqliteDefinitionRepository
 from export_service.adapters.sqlite.jobs import SqliteJobRepository
+from export_service.adapters.sqlite.ramp import SqliteRampTestRepository
 from export_service.config import Settings
 from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
@@ -32,6 +33,7 @@ from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
 from export_service.services.definitions import DefinitionService
 from export_service.services.jobs import JobService
+from export_service.services.ramp import RampService
 from export_service.services.readiness import ReadinessService
 from export_service.web.session import SessionCookies
 from export_service.worker.config import WorkerConfig
@@ -53,6 +55,7 @@ class Container:
     access: AccessAdminService
     definitions: DefinitionService
     jobs: JobService
+    ramps: RampService
     sessions: SessionCookies
     readiness: ReadinessService
 
@@ -78,8 +81,9 @@ def build_container(
     accounts = SqliteAccountRepository(database)
     audit = SqliteAuditLog(database)
     definition_store = SqliteDefinitionRepository(database)
+    job_log = SqliteJobRepository(database)
     jobs = JobService(
-        jobs=SqliteJobRepository(database),
+        jobs=job_log,
         definitions=definition_store,
         runner=job_runner or _job_runner(settings, monitor),
         results=InMemoryResultStore(
@@ -117,6 +121,16 @@ def build_container(
             connection_names=list(settings.oracle_connections),
         ),
         jobs=jobs,
+        ramps=RampService(
+            ramps=SqliteRampTestRepository(database),
+            jobs=jobs,
+            job_log=job_log,
+            definitions=definition_store,
+            audit=audit,
+            clock=clock,
+            fetch_method="fake" if settings.data_source == "fake" else settings.oracle_fetch_method,
+            is_demo=settings.data_source == "fake",
+        ),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),
             ttl=timedelta(minutes=settings.session_ttl_minutes),

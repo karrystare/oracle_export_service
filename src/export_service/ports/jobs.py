@@ -101,6 +101,9 @@ class NewJob:
     queued_at: datetime
     row_limit: int | None = None
     memory_cap_bytes: int | None = None
+    ramp_test_id: int | None = None
+    ramp_step_no: int | None = None
+    retry_of_job_id: int | None = None
 
 
 class JobRepository(Protocol):
@@ -116,6 +119,10 @@ class JobRepository(Protocol):
         limit: int = 200,
     ) -> list[Job]:
         """Newest first."""
+        ...
+
+    def ramp_steps(self, ramp_test_id: int) -> list[Job]:
+        """A Ramp Test's step Jobs, retries included, oldest first."""
         ...
 
     def last_runs(self) -> dict[int, Job]:

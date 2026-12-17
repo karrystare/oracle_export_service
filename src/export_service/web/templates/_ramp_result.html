@@ -1,0 +1,84 @@
+{# The live part of the result page. It polls itself until the Ramp Test ends. #}
+<div id="ramp-result"{% if not ramp.status.is_finished %} hx-get="/ramp-tests/{{ ramp.id }}/progress" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="card headline" data-ramp-status="{{ ramp.status.value }}">
+    {% if running_text %}
+      <p class="outcome">{{ running_text }}</p>
+      {% if account.is_admin %}
+      <form method="post" action="/ramp-tests/{{ ramp.id }}/cancel" class="actions no-print">
+        <button type="submit" class="secondary">Cancel ramp test</button>
+      </form>
+      {% endif %}
+    {% else %}
+      <p class="outcome">{{ ramp.outcome_text }}</p>
+    {% endif %}
+  </div>
+
+  {% if chart.points %}
+  <figure class="chart">
+    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Peak memory for each step, against the memory cap">
+      {% for tick in chart.ticks %}
+        <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ '%.1f' % tick.y }}" y2="{{ '%.1f' % tick.y }}" class="grid"/>
+        <text x="{{ chart.left - 6 }}" y="{{ '%.1f' % (tick.y + 4) }}" text-anchor="end" class="axis">{{ tick.label }}</text>
+      {% endfor %}
+      <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ '%.1f' % chart.cap_y }}" y2="{{ '%.1f' % chart.cap_y }}" class="cap" data-cap="{{ chart.cap_label }}"/>
+      <text x="{{ chart.right }}" y="{{ '%.1f' % (chart.cap_y - 5) }}" text-anchor="end" class="cap-label">Memory Cap {{ chart.cap_label }}</text>
+      <path d="{{ chart.path }}" class="line"/>
+      {% for point in chart.points %}
+        {% if point.passed %}
+          <circle cx="{{ '%.1f' % point.x }}" cy="{{ '%.1f' % point.y }}" r="4.5" class="pass" data-point="pass"><title>{{ point.label }} rows: {{ point.peak }}</title></circle>
+        {% else %}
+          <g class="fail" data-point="fail"><title>{{ point.label }} rows: failed at {{ point.peak }}</title>
+            <line x1="{{ '%.1f' % (point.x - 6) }}" y1="{{ '%.1f' % (point.y - 6) }}" x2="{{ '%.1f' % (point.x + 6) }}" y2="{{ '%.1f' % (point.y + 6) }}"/>
+            <line x1="{{ '%.1f' % (point.x - 6) }}" y1="{{ '%.1f' % (point.y + 6) }}" x2="{{ '%.1f' % (point.x + 6) }}" y2="{{ '%.1f' % (point.y - 6) }}"/>
+          </g>
+        {% endif %}
+        <text x="{{ '%.1f' % point.x }}" y="{{ chart.bottom + 18 }}" text-anchor="middle" class="axis">{{ point.label }}</text>
+      {% endfor %}
+      <text x="{{ (chart.left + chart.right) / 2 }}" y="{{ chart.height - 2 }}" text-anchor="middle" class="axis">rows exported</text>
+    </svg>
+    <figcaption class="muted small">Peak Memory of each step. A cross marks the step that failed.</figcaption>
+  </figure>
+  {% endif %}
+
+  {% if steps %}
+  <table class="list steps">
+    {% set xlsx = ramp.snapshot.output_xlsx %}{% set json = ramp.snapshot.output_json %}
+    <thead><tr><th>Step</th><th>Rows</th><th>Oracle fetch</th>{% if xlsx %}<th>Excel build</th>{% endif %}{% if json %}<th>JSON build</th>{% endif %}<th>Peak memory</th>{% if xlsx %}<th>Sheets</th><th>xlsx size</th>{% endif %}{% if json %}<th>json size</th>{% endif %}<th>Other jobs running</th><th>Result</th></tr></thead>
+    <tbody>
+    {% for job in steps %}
+      <tr data-step="{{ job.ramp_step_no }}">
+        <td><a href="/jobs/{{ job.id }}">{{ job.ramp_step_no }}</a>{% if job.retry_of_job_id %} <span class="muted small">retry</span>{% endif %}</td>
+        <td>{{ "{:,}".format(job.row_limit or 0) }}{% if job.rows is not none and job.rows != job.row_limit %}<div class="muted small">got {{ "{:,}".format(job.rows) }}</div>{% endif %}</td>
+        <td>{{ seconds(job.fetch_ms) }}</td>
+        {% if xlsx %}<td>{{ seconds(job.xlsx_ms) }}</td>{% endif %}
+        {% if json %}<td>{{ seconds(job.json_ms) }}</td>{% endif %}
+        <td>{{ size(job.peak_rss_bytes) }}</td>
+        {% if xlsx %}<td>{{ job.sheets if job.sheets is not none else "—" }}</td><td>{{ size(job.xlsx_bytes) }}</td>{% endif %}
+        {% if json %}<td>{{ size(job.json_bytes) }}</td>{% endif %}
+        <td>{{ job.concurrent_jobs_at_start if job.concurrent_jobs_at_start is not none else "—" }}</td>
+        <td class="{{ 'error' if job.status.is_failure }}" data-status="{{ job.status.value }}">
+          {{- "OK" if job.status.value == "succeeded" else status_labels[job.status.value] -}}
+          {% if job.status.is_failure and job.error_message %}<div class="muted small">{{ job.error_message }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h2>What was tested</h2>
+<dl class="facts">
+  <dt>Definition</dt><dd>{% if ramp.definition_deleted %}{{ ramp.snapshot.name }}{% else %}<a href="/definitions/{{ ramp.definition_id }}/edit">{{ ramp.snapshot.name }}</a>{% endif %}</dd>
+  <dt>Connection</dt><dd>{{ ramp.snapshot.connection_name }}</dd>
+  <dt>SQL</dt><dd><pre class="sql">{{ ramp.snapshot.sql_text }}</pre></dd>
+  {% for name, value in ramp.params.items() %}<dt>{{ name }}</dt><dd><code>{{ value }}</code></dd>{% endfor %}
+  <dt>Outputs measured</dt><dd>{{ ((["Excel"] if ramp.snapshot.output_xlsx else []) + (["JSON"] if ramp.snapshot.output_json else [])) | join(" and ") }}</dd>
+  {% if ramp.snapshot.output_xlsx %}<dt>Template</dt><dd>{{ ramp.snapshot.template_filename }} · {{ ramp.snapshot.target_sheet }}!{{ ramp.snapshot.start_cell }} · {{ "{:,}".format(ramp.snapshot.rows_per_sheet) }} rows per sheet</dd>{% endif %}
+  <dt>Fetch method</dt><dd>{{ ramp.fetch_method }}</dd>
+  <dt>Memory Cap</dt><dd>{{ size(ramp.memory_cap_bytes) }}</dd>
+  <dt>Server RAM</dt><dd>{{ size(server_ram) }}</dd>
+  <dt>Row counts</dt><dd>{% for count in ramp.steps %}{{ "{:,}".format(count) }}{{ ", " if not loop.last }}{% endfor %}</dd>
+  <dt>Started</dt><dd>{{ ramp.started_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC by {{ ramp.created_by_name or "?" }}</dd>
+  {% if ramp.finished_at %}<dt>Finished</dt><dd>{{ ramp.finished_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC</dd>{% endif %}
+</dl>
+</div>

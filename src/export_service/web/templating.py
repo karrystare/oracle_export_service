@@ -5,6 +5,8 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
+from export_service.domain.units import format_bytes
+
 WEB_DIR = Path(__file__).resolve().parent
 STATIC_DIR = WEB_DIR / "static"
 
@@ -50,14 +52,7 @@ def _seconds(milliseconds: int | None) -> str:
     return f"{milliseconds / 1000:,.1f} s"
 
 
-def _size(count: int | None) -> str:
-    if count is None:
-        return "—"
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if count < 1024 or unit == "GB":
-            return f"{count:,} {unit}" if unit == "bytes" else f"{count:,.1f} {unit}"
-        count /= 1024
-    return str(count)
+_size = format_bytes
 
 
 CLEANING_LABELS = {

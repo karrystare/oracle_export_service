@@ -66,3 +66,31 @@ ol.stages li { padding: .35rem .8rem; border-radius: 999px; border: 1px solid va
 ol.stages li.done { color: var(--text); background: #e8f5e9; border-color: #a5d6a7; }
 ol.stages li[aria-current="step"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
 ol.stages li.failed { color: var(--error); border-color: var(--error); background: #fdecea; }
+.field-hint { margin: -.6rem 0 .9rem; }
+.demo-banner { background: #fff3cd; border: 2px solid #d39e00; color: #6b4e00; font-weight: 700; text-align: center; padding: .6rem; border-radius: 6px; margin-bottom: 1rem; letter-spacing: .03em; }
+.headline .outcome { font-size: 1.25rem; font-weight: 600; margin: 0; }
+.headline { margin-bottom: 1rem; display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+figure.chart { margin: 0 0 1rem; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+figure.chart svg { width: 100%; height: auto; max-height: 320px; font: 11px system-ui, sans-serif; }
+figure.chart .grid { stroke: var(--border); }
+figure.chart .axis { fill: var(--muted); }
+figure.chart .cap { stroke: var(--error); stroke-dasharray: 6 4; stroke-width: 1.5; }
+figure.chart .cap-label { fill: var(--error); }
+figure.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+figure.chart .pass { fill: var(--accent); }
+figure.chart .fail line { stroke: var(--error); stroke-width: 3; }
+table.steps td, table.steps th { font-variant-numeric: tabular-nums; }
+table.steps td { white-space: nowrap; }
+table.steps td:last-child { white-space: normal; }
+pre.sql { margin: 0; white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+
+/* Printing a Ramp Test result: the page is the document business users get. */
+@media print {
+  nav.top, .no-print, form.actions { display: none !important; }
+  main { max-width: none; padding: 0; }
+  body { background: #fff; }
+  .card, figure.chart, table.list { border-color: #999; box-shadow: none; }
+  .demo-banner { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  a { color: inherit; text-decoration: none; }
+  table.steps { page-break-inside: avoid; }
+}

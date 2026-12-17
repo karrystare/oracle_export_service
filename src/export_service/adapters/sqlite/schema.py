@@ -130,4 +130,32 @@ MIGRATIONS: list[Migration] = [
         CREATE INDEX job_events_ts ON job_events (ts);
         """,
     ),
+    Migration(
+        6,
+        """
+        -- Ramp Tests: a Definition run at growing row counts until a resource runs out.
+        CREATE TABLE ramp_tests (
+            id                  INTEGER PRIMARY KEY,
+            definition_id       INTEGER NOT NULL REFERENCES definitions (id),
+            definition_snapshot TEXT    NOT NULL,
+            params              TEXT    NOT NULL,
+            steps               TEXT    NOT NULL,
+            memory_cap_bytes    INTEGER NOT NULL,
+            narrow_down         INTEGER NOT NULL DEFAULT 0,
+            fetch_method        TEXT    NOT NULL,
+            status              TEXT    NOT NULL,
+            created_by          INTEGER NOT NULL REFERENCES accounts (id),
+            started_at          TEXT    NOT NULL,
+            finished_at         TEXT,
+            last_pass_rows      INTEGER,
+            first_fail_rows     INTEGER,
+            outcome_text        TEXT,
+            is_demo             INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX ramp_tests_definition ON ramp_tests (definition_id, id);
+        ALTER TABLE jobs ADD COLUMN ramp_test_id INTEGER REFERENCES ramp_tests (id);
+        ALTER TABLE jobs ADD COLUMN ramp_step_no INTEGER;
+        CREATE INDEX jobs_ramp_test ON jobs (ramp_test_id, id);
+        """,
+    ),
 ]

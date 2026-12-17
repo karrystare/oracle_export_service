@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Ramp test · {{ definition.name }} · Oracle Export Service{% endblock %}
+{% block nav %}{% with active="/ramp-tests" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+{% block content %}
+<h1>Ramp test: {{ definition.name }}</h1>
+<p class="muted">Runs this Definition at each row count in turn, measuring every step, until something runs out.
+  The Outputs are measured and thrown away.</p>
+
+<form class="card editor" method="post" action="/definitions/{{ definition.id }}/ramp-test">
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+
+  <label>Row counts
+    <input name="steps" value="{{ form.steps }}" autocomplete="off">
+  </label>
+  <p class="muted small field-hint">In order, smallest first. Use numbers like 500000, 250k or 1.5M.</p>
+
+  <label>Memory Cap (GB)
+    <input name="memory_cap_gb" value="{{ form.memory_cap_gb }}" inputmode="decimal" autocomplete="off">
+  </label>
+  <p class="muted small field-hint">At most {{ size(default_cap) }}: the server's RAM less the reserve. Set it lower to test a smaller server.</p>
+
+  <fieldset>
+    <legend>Outputs to measure</legend>
+    <label class="inline"><input type="checkbox" name="output" value="xlsx"{% if "xlsx" in form.outputs %} checked{% endif %}{% if not definition.output_xlsx %} disabled{% endif %}> Excel</label>
+    <label class="inline"><input type="checkbox" name="output" value="json"{% if "json" in form.outputs %} checked{% endif %}> JSON</label>
+    {% if not definition.output_xlsx %}<p class="muted small">This Definition has no Excel Template.</p>{% endif %}
+  </fieldset>
+
+  {% if definition.parameters %}
+  <fieldset>
+    <legend>Parameters</legend>
+    {% for name in definition.parameters %}
+      <label>{{ name }} <input name="param:{{ name }}" value="{{ form.params.get(name, '') }}" autocomplete="off"></label>
+    {% endfor %}
+    <p class="muted small">Values are passed to Oracle as text.</p>
+  </fieldset>
+  {% endif %}
+
+  <div class="actions">
+    <button type="submit">Start ramp test</button>
+    <a href="/definitions">Cancel</a>
+  </div>
+</form>
+{% endblock %}

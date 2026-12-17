@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from export_service.domain.accounts import Account
 from export_service.domain.audit import AuditAction
+from export_service.domain.definitions import Definition
 from export_service.domain.jobs import (
     DefinitionSnapshot,
     ExportRequest,
@@ -95,6 +97,11 @@ class JobService:
         self._cancelled_by: dict[int, str] = {}
         self._stopping = False
         self._lock = threading.Lock()
+        self._finished_listeners: list[Callable[[Job], None]] = []
+
+    def when_finished(self, listener: Callable[[Job], None]) -> None:
+        """Call listener with each Job once it has ended, its Job Log entry complete."""
+        self._finished_listeners.append(listener)
 
     # Lifecycle ------------------------------------------------------------------------------------
 
@@ -126,29 +133,18 @@ class JobService:
         cap = total - self._memory_reserve
         return cap if cap > 0 else total // 2
 
-    def run_export(self, actor: Account, definition_id: int, params: dict[str, str]) -> Job:
+    def ensure_accepting(self) -> None:
         with self._lock:
             if self._stopping:
                 raise JobsStopping()
+
+    def run_export(self, actor: Account, definition_id: int, params: dict[str, str]) -> Job:
+        self.ensure_accepting()
         definition = self._definitions.get(definition_id)
         if definition is None:
             raise DefinitionNotRunnable(definition_id)
-        snapshot = DefinitionSnapshot(
-            definition_id=definition.id,
-            name=definition.name,
-            connection_name=definition.connection_name,
-            sql_text=definition.sql_text,
-            output_xlsx=definition.output_xlsx,
-            output_json=definition.output_json,
-            template_filename=definition.template_filename,
-            template_sha256=definition.template_sha256,
-            target_sheet=definition.target_sheet,
-            start_cell=definition.start_cell,
-            write_headers=definition.write_headers,
-            rows_per_sheet=definition.rows_per_sheet,
-        )
-        # Parameters are always bound as text; one left out is bound as empty text.
-        values = {name: str(params.get(name, "")) for name in definition.parameters}
+        snapshot = snapshot_of(definition)
+        values = bound_values(definition, params)
         template = self._definitions.template(definition.id) if definition.output_xlsx else None
         cap = self.default_memory_cap()
         job = self._jobs.add(
@@ -166,6 +162,31 @@ class JobService:
         self._runner.submit(
             ExportRequest(job.id, snapshot, values, template.data if template else None, memory_cap_bytes=cap)
         )
+        return job
+
+    def run_ramp_step(self, ramp, step_no: int, rows: int, template: bytes | None,
+                      retry_of_job_id: int | None = None) -> Job:
+        """One Ramp Step: the Ramp Test's Snapshot, Parameters and Memory Cap, limited to rows.
+        Its Outputs are measured and thrown away."""
+        self.ensure_accepting()
+        job = self._jobs.add(
+            NewJob(
+                kind=JobKind.RAMP_STEP,
+                definition_id=ramp.definition_id,
+                snapshot_json=json.dumps(ramp.snapshot.to_dict()),
+                params_json=json.dumps(ramp.params),
+                requested_by=ramp.created_by,
+                queued_at=self._clock.now(),
+                row_limit=rows,
+                memory_cap_bytes=ramp.memory_cap_bytes,
+                ramp_test_id=ramp.id,
+                ramp_step_no=step_no,
+                retry_of_job_id=retry_of_job_id,
+            )
+        )
+        logger.info("ramp step queued", extra={"job_id": job.id, "ramp_test_id": ramp.id, "rows": rows})
+        self._runner.submit(ExportRequest(job.id, ramp.snapshot, ramp.params, template, row_limit=rows,
+                                          keep_outputs=False, memory_cap_bytes=ramp.memory_cap_bytes))
         return job
 
     def cancel(self, actor: Account, job_id: int, reason: str | None = None) -> None:
@@ -254,6 +275,7 @@ class JobService:
                 self._jobs.update(job_id, status=JobStatus.SUCCEEDED, stage=JobStage.READY, finished_at=now,
                                   peak_rss_bytes=_peak(live, event.peak_bytes))
                 logger.info("job succeeded", extra={"job_id": job_id, "peak_rss_bytes": _peak(live, event.peak_bytes)})
+                self._tell_finished(job_id)
             case WorkerFailed():
                 live = self._finish(job_id)
                 with self._lock:
@@ -265,6 +287,17 @@ class JobService:
                                   peak_rss_bytes=_peak(live, event.peak_bytes))
                 logger.warning("job failed", extra={"job_id": job_id, "status": event.status.value,
                                                     "error_type": event.error_type})
+                self._tell_finished(job_id)
+
+    def _tell_finished(self, job_id: int) -> None:
+        if not self._finished_listeners:
+            return
+        job = self._jobs.get(job_id)
+        for listener in self._finished_listeners:
+            try:
+                listener(job)
+            except Exception:
+                logger.exception("a job-finished listener failed", extra={"job_id": job_id})
 
     def _memory_sampled(self, event: MemorySampled, now: datetime) -> None:
         with self._lock:
@@ -291,6 +324,28 @@ class JobService:
     def _finish(self, job_id: int) -> _Live:
         with self._lock:
             return self._live.pop(job_id, None) or _Live()
+
+
+def snapshot_of(definition: Definition) -> DefinitionSnapshot:
+    return DefinitionSnapshot(
+        definition_id=definition.id,
+        name=definition.name,
+        connection_name=definition.connection_name,
+        sql_text=definition.sql_text,
+        output_xlsx=definition.output_xlsx,
+        output_json=definition.output_json,
+        template_filename=definition.template_filename,
+        template_sha256=definition.template_sha256,
+        target_sheet=definition.target_sheet,
+        start_cell=definition.start_cell,
+        write_headers=definition.write_headers,
+        rows_per_sheet=definition.rows_per_sheet,
+    )
+
+
+def bound_values(definition: Definition, params: dict[str, str]) -> dict[str, str]:
+    """Parameters are always bound as text; one left out is bound as empty text."""
+    return {name: str(params.get(name, "")) for name in definition.parameters}
 
 
 def _peak(live: _Live, reported: int | None) -> int | None:

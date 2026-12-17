@@ -133,3 +133,16 @@ def test_ping_connects_and_asks_for_one_row_from_dual(sleeps):
     [connection] = driver.connections
     assert connection.executed == [("SELECT 1 FROM dual", None)]
     assert connection.closed
+
+
+@pytest.mark.parametrize("method", ["read_sql", "arrow"])
+def test_a_row_limit_wraps_the_sql_with_rownum(method, sleeps):
+    driver = FakeOracle()
+
+    source(driver, sleeps, fetch_method=method).fetch(
+        "select * from gl -- every row\nwhere period = :period;\n", {"period": "2026-01"}, row_limit=250_000)
+
+    [(sql, params)] = driver.connections[0].executed
+    # On its own line, so a comment at the end of the SQL can't swallow the closing bracket.
+    assert sql == "SELECT * FROM (\nselect * from gl -- every row\nwhere period = :period\n) WHERE ROWNUM <= :ramp__row_limit"
+    assert params == {"period": "2026-01", "ramp__row_limit": 250_000}

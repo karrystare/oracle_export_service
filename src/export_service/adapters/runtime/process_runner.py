@@ -187,9 +187,12 @@ class ProcessJobRunner:
         Waiting on the process too, not only for the pipe to close: a Worker killed while still
         starting up never takes over its end of the pipe, and Windows then leaves that end open
         in this process, so the read would never see end-of-file.
+
+        The Job's end is passed on only once its Worker has exited and its slot is free, so whatever
+        starts next (the next Ramp Step, say) never shares the server with it.
         """
         job_id = worker.request.job_id
-        reported_end = False
+        end: WorkerFinished | WorkerFailed | None = None
         try:
             while True:
                 ready = wait([receive, worker.process.sentinel])
@@ -201,18 +204,19 @@ class ProcessJobRunner:
                         event = replace(event, data=receive.recv_bytes())
                 except (EOFError, OSError):
                     break
-                reported_end = reported_end or isinstance(event, WorkerFinished | WorkerFailed)
-                self._emit(event)
+                if isinstance(event, WorkerFinished | WorkerFailed):
+                    end = event
+                else:
+                    self._emit(event)
         finally:
             receive.close()
             worker.process.join()
             if worker.job_object is not None:
                 worker.job_object.close()
-            if not reported_end:
-                self._emit(worker.kill_reason or WorkerFailed(
-                    job_id, JobStatus.FAILED_KILLED, "WorkerDied",
-                    f"The worker ended unexpectedly (exit code {worker.process.exitcode}), likely out of memory."))
             self._release(job_id)
+            self._emit(end or worker.kill_reason or WorkerFailed(
+                job_id, JobStatus.FAILED_KILLED, "WorkerDied",
+                f"The worker ended unexpectedly (exit code {worker.process.exitcode}), likely out of memory."))
 
     # Watchdog -----------------------------------------------------------------------------------
 
