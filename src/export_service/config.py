@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, SecretStr, model_validator
+from pydantic import BaseModel, ByteSize, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The folder that holds the package's parent folder: the project root in a
@@ -66,9 +66,19 @@ class Settings(BaseSettings):
 
     # How many Jobs run at once, each in its own Worker process.
     worker_max: int = Field(default=4, ge=1, le=32)
+    # Each Worker's Memory Cap is the server's RAM minus this (sizes like 4GiB or 4096MiB work).
+    memory_reserve: ByteSize = ByteSize(4 * 1024**3)
+    # A queued Job waits while the server has less than this available.
+    min_host_free_memory: ByteSize = ByteSize(1024**3)
+    # How often the watchdog reads each Worker's memory, in seconds.
+    watchdog_interval: float = Field(default=0.25, gt=0)
+    # A Job running longer than this is killed (failed_timeout).
+    job_max_seconds: int = Field(default=4 * 3600, ge=1)
+    # On shutdown, running Jobs get this long to finish before they're killed (failed_shutdown).
+    shutdown_grace_seconds: float = Field(default=30, ge=0)
     # Export Outputs wait in memory this long, within this many bytes in total (oldest go first).
     result_ttl_minutes: int = Field(default=30, ge=1)
-    result_store_max_bytes: int = Field(default=2 * 1024**3, ge=1)
+    result_store_max_bytes: ByteSize = ByteSize(2 * 1024**3)
 
     log_level: str = "INFO"
     log_file_max_bytes: int = 10 * 1024 * 1024

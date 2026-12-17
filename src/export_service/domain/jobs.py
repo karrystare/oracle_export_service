@@ -85,6 +85,8 @@ class ExportRequest:
     row_limit: int | None = None
     # Ramp Steps measure the Outputs and throw them away instead of sending them back.
     keep_outputs: bool = True
+    # The Worker is killed (and, on Windows, limited) at this much private memory.
+    memory_cap_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -114,9 +116,28 @@ class Job:
     worker_pid: int | None = None
     fetch_method: str | None = None
     peak_rss_bytes: int | None = None
+    memory_cap_bytes: int | None = None
+    rows_done_at_failure: int | None = None
+    host_total_mem: int | None = None
+    host_avail_mem_at_start: int | None = None
+    concurrent_jobs_at_start: int | None = None
+    # Live only, while the Job runs: the Worker's private memory at the last sample.
+    memory_now_bytes: int | None = None
     requested_by_name: str | None = None
     definition_deleted: bool = False
     cleaning_counts: dict[str, int] = field(default_factory=dict)
 
     def visible_to(self, account) -> bool:
         return account.is_admin or self.requested_by == account.id
+
+
+@dataclass(frozen=True)
+class JobEvent:
+    """One point on a Job's progress and memory timeline, sampled about once a second."""
+
+    job_id: int
+    ts: datetime
+    stage: JobStage | None
+    rss_bytes: int | None
+    rows_done: int | None
+    message: str | None = None

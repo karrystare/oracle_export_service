@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from export_service.container import Container
 from export_service.domain.accounts import Account, AccountStatus
 from export_service.domain.jobs import Job, JobStage, JobStatus, OutputKind
-from export_service.services.jobs import DefinitionNotRunnable
+from export_service.services.jobs import DefinitionNotRunnable, JobChangeRefused, JobsStopping
 from export_service.web.deps import current_account, get_container
 from export_service.web.downloads import attachment
 from export_service.web.templating import templates
@@ -47,6 +47,8 @@ async def run_definition(
         job = await run_in_threadpool(container.jobs.run_export, account, definition_id, params)
     except DefinitionNotRunnable:
         raise HTTPException(404) from None
+    except JobsStopping:
+        raise HTTPException(503, "The service is shutting down; try again in a minute.") from None
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
 
 
@@ -95,6 +97,21 @@ def job_progress(
 ) -> HTMLResponse:
     """The live part of the job page; HTMX polls it until the Job ends."""
     return templates.TemplateResponse(request, "_job_progress.html", _job_context(container, account, job_id))
+
+
+@router.post("/jobs/{job_id:int}/cancel")
+def cancel_job(
+    job_id: int, account: Account = Depends(current_account), container: Container = Depends(get_container),
+) -> Response:
+    if not account.is_admin:
+        raise HTTPException(403)
+    if container.jobs.get(account, job_id) is None:
+        raise HTTPException(404)
+    try:
+        container.jobs.cancel(account, job_id)
+    except JobChangeRefused as refused:
+        raise HTTPException(409, str(refused)) from None
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
 @router.get("/jobs/{job_id:int}/download/{kind}")

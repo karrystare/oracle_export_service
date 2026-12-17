@@ -20,6 +20,12 @@
     {% endfor %}
   </ol>
 
+  {% if account.is_admin and not job.status.is_finished %}
+    <form method="post" action="/jobs/{{ job.id }}/cancel" class="actions">
+      <button type="submit" class="secondary">Cancel this Job</button>
+    </form>
+  {% endif %}
+
   {% if job.status.is_failure or job.status.value == "cancelled" %}
     <p class="notice error" data-status="{{ job.status.value }}"><strong>{{ status_labels[job.status.value] }}.</strong> {{ job.error_message or "" }}</p>
   {% endif %}
@@ -44,6 +50,13 @@
     {% if job.xlsx_ms is not none %}<dt>Excel</dt><dd>{{ seconds(job.xlsx_ms) }} · {{ size(job.xlsx_bytes) }} · {{ job.sheets }} sheet{{ "s" if job.sheets != 1 }}</dd>{% endif %}
     {% if job.json_ms is not none %}<dt>JSON</dt><dd>{{ seconds(job.json_ms) }} · {{ size(job.json_bytes) }}</dd>{% endif %}
     {% if job.cleaning_counts %}<dt>Cleaned for Excel</dt><dd>{% for what, count in job.cleaning_counts.items() %}{{ "{:,}".format(count) }} value{{ "s" if count != 1 }} {{ cleaning_labels.get(what, what) }}{{ " · " if not loop.last }}{% endfor %}<div class="muted small">The JSON keeps the original values.</div></dd>{% endif %}
+    {% if job.memory_cap_bytes %}<dt>Memory</dt><dd>
+      {%- set parts = [] %}
+      {%- if job.memory_now_bytes and not job.status.is_finished %}{% set _ = parts.append(size(job.memory_now_bytes) ~ " now") %}{% endif %}
+      {%- if job.peak_rss_bytes %}{% set _ = parts.append("peak " ~ size(job.peak_rss_bytes)) %}{% endif %}
+      {%- set _ = parts.append("cap " ~ size(job.memory_cap_bytes)) %}
+      {{- parts | join(" · ") -}}
+    </dd>{% endif %}
     {% if job.worker_pid %}<dt>Worker</dt><dd>process {{ job.worker_pid }}</dd>{% endif %}
   </dl>
 </div>

@@ -38,6 +38,7 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
         try:
             schema_version = container.database.initialise()
             container.auth.ensure_local_admin()
+            container.jobs.recover_after_restart()
             container.jobs.start()
             logger.info(
                 "service started",
