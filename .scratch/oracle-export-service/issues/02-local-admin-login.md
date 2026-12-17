@@ -4,27 +4,27 @@
 
 **Blocked by:** 01 (Walking skeleton)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **The Local Admin account**
-- [ ] On first start, the Local Admin Account is created. The username is `LOCAL_ADMIN_USERNAME` (default `admin`). The password comes from `LOCAL_ADMIN_INITIAL_PASSWORD` and is stored hashed.
-- [ ] Later starts never reset the password.
+- [x] On first start, the Local Admin Account is created. The username is `LOCAL_ADMIN_USERNAME` (default `admin`). The password comes from `LOCAL_ADMIN_INITIAL_PASSWORD` and is stored hashed.
+- [x] Later starts never reset the password.
 
 **Login**
-- [ ] The login form checks the password locally when the username is the Local Admin's.
-- [ ] On the first login, the change-password page is forced. No other page can be reached until the password is changed.
+- [x] The login form checks the password locally when the username is the Local Admin's.
+- [x] On the first login, the change-password page is forced. No other page can be reached until the password is changed.
 
 **Sessions**
-- [ ] The session is a signed, HTTP-only, SameSite=Lax cookie that holds the Account id.
-- [ ] The cookie's Secure flag follows `SESSION_COOKIE_SECURE` (default true). Its lifetime is `SESSION_TTL_MINUTES` (default 480).
-- [ ] The Account's status and Role are read again from SQLite on every request.
-- [ ] Logout clears the session.
+- [x] The session is a signed, HTTP-only, SameSite=Lax cookie that holds the Account id.
+- [x] The cookie's Secure flag follows `SESSION_COOKIE_SECURE` (default true). Its lifetime is `SESSION_TTL_MINUTES` (default 480).
+- [x] The Account's status and Role are read again from SQLite on every request.
+- [x] Logout clears the session.
 
 **Access control**
-- [ ] When not logged in, page requests redirect to the login page and `/api` requests get 401.
-- [ ] Admin-only routes return 403 for the User Role.
-- [ ] Every successful and failed login is written to the Audit Log, with the actor and the time.
+- [x] When not logged in, page requests redirect to the login page and `/api` requests get 401.
+- [x] Admin-only routes return 403 for the User Role.
+- [x] Every successful and failed login is written to the Audit Log, with the actor and the time.
 
 **UI**
-- [ ] The dashboard shell has navigation: Dashboard, Definitions, Jobs, Ramp tests, and Users (Admins only). It shows the Account's name and Role, and a Logout link.
-- [ ] The UI uses Jinja2 and HTMX. All static files are bundled with the app; nothing loads from a CDN.
+- [x] The dashboard shell has navigation: Dashboard, Definitions, Jobs, Ramp tests, and Users (Admins only). It shows the Account's name and Role, and a Logout link.
+- [x] The UI uses Jinja2 and HTMX. All static files are bundled with the app; nothing loads from a CDN.

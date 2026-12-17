@@ -8,8 +8,12 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.168.1",
+    "itsdangerous>=2.2.0",
+    "jinja2>=3.1.6",
     "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.36",
     "uvicorn>=0.58.0",
 ]
 

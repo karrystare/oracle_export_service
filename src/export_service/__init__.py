@@ -3,10 +3,18 @@
 
 def main() -> None:
     """Start the service with uvicorn, using settings from the environment or `.env`."""
+    from pydantic import ValidationError
+
     from export_service.adapters.runtime.environment import RuntimePaths, force_temp_dir
     from export_service.config import Settings
 
-    settings = Settings()
+    try:
+        settings = Settings()
+    except ValidationError as error:
+        raise SystemExit(
+            "Can't start: settings are missing or invalid. Copy .env.example to .env "
+            f"in the app folder and fill it in.\n\n{error}"
+        ) from None
     # Point temp at var\tmp before importing anything that might cache the system temp path.
     paths = RuntimePaths.under(settings.var_dir)
     paths.tmp_dir.mkdir(parents=True, exist_ok=True)

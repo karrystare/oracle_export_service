@@ -17,4 +17,6 @@ uv run pytest
 .\run.bat
 ```
 
-`run.bat` starts the service on `http://127.0.0.1:8000`. Settings come from environment variables or a `.env` file in the project folder, such as `PORT=8765`. Everything the service writes at runtime goes under `var\`, including its temp files.
+Before the first run, copy `.env.example` to `.env` and fill in `APP_SECRET_KEY` and `LOCAL_ADMIN_INITIAL_PASSWORD`. Settings come from environment variables or that `.env` file, such as `PORT=8765`.
+
+`run.bat` starts the service on `http://127.0.0.1:8000`. Log in as the Local Admin (`admin` unless `LOCAL_ADMIN_USERNAME` says otherwise) with the initial password; you'll be asked to choose a new one straight away. Everything the service writes at runtime goes under `var\`, including its temp files.
