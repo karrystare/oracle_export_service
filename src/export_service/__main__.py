@@ -1,3 +1,3 @@
-from export_service import main
+from export_service.cli import main
 
 main()

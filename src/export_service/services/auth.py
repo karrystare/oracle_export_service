@@ -1,5 +1,6 @@
 """Logging in, the Local Admin, Access Requests, and which Account a session belongs to."""
 
+import secrets
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -12,12 +13,18 @@ from export_service.ports.directory import Authenticator, DirectoryPerson, Direc
 from export_service.ports.security import PasswordHasher
 
 MIN_PASSWORD_LENGTH = 12
+# 15 random bytes: a 20-character one-time password from a reset, 120 bits of entropy.
+ONE_TIME_PASSWORD_BYTES = 15
 # A login form can send anything as a username; keep what the Audit Log stores short.
 _MAX_AUDITED_USERNAME = 200
 
 
 class LocalAdminPasswordMissing(RuntimeError):
     """The Local Admin doesn't exist yet and there is no initial password to create it with."""
+
+
+class LocalAdminMissing(LookupError):
+    """There's no Local Admin to reset yet: the service creates it on its first start."""
 
 
 class PasswordRejected(ValueError):
@@ -77,6 +84,22 @@ class AuthService:
             ),
             created_at=self._clock.now(),
         )
+
+    def reset_local_admin_password(self) -> str:
+        """For a forgotten password: a new one-time password, returned once and never stored in the clear.
+
+        Run from the server's console (`run.bat reset-admin-password`), so whoever runs it can already read
+        .env and the database. The Local Admin must choose a new password at the next login.
+        """
+        admin = self._accounts.get_by_username(self._local_admin_username)
+        if admin is None:
+            raise LocalAdminMissing(f'There\'s no Local Admin called "{self._local_admin_username}" yet: start the '
+                                    "service once, and it creates one from LOCAL_ADMIN_INITIAL_PASSWORD.")
+        one_time = secrets.token_urlsafe(ONE_TIME_PASSWORD_BYTES)
+        self._accounts.set_password(admin.id, self._hasher.hash(one_time), must_change_password=True)
+        self._audit.record(self._clock.now(), None, AuditAction.LOCAL_ADMIN_PASSWORD_RESET, target_type="account",
+                           target_id=admin.id, details={"via": "console"})
+        return one_time
 
     def log_in(self, username: str, password: str, client_ip: str | None = None) -> LoginResult:
         """Check the credentials: locally for the Local Admin, against LDAP for everyone else.
