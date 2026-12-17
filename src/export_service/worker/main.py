@@ -39,12 +39,13 @@ def run_in_child(request: ExportRequest, config: WorkerConfig, connection: Conne
 def _data_source(config: WorkerConfig) -> DataSource:
     if config.data_source == "fake":
         return FakeDataSource(rows=config.fake_rows, columns=config.fake_columns)
-    from export_service.adapters.oracle.data_source import OracleDataSource
+    from export_service.adapters.oracle.data_source import OracleClient, OracleDataSource
 
     return OracleDataSource(
+        OracleClient(lib_dir=config.oracle_client_lib_dir, arraysize=config.oracle_fetch_arraysize),
         connection_name=config.connection_name,
         dsn=config.oracle_dsn,
         user=config.oracle_user,
         password=config.oracle_password,
-        lib_dir=config.oracle_client_lib_dir,
+        fetch_method=config.oracle_fetch_method,
     )

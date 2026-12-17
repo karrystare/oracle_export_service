@@ -9,10 +9,11 @@ LDAP groups are never read: LDAP says who someone is, the app decides what they 
 """
 
 import logging
+import ssl
 import time
 from dataclasses import dataclass
 
-from ldap3 import BASE, NONE, SUBTREE, SYNC, Connection, Server
+from ldap3 import BASE, NONE, SUBTREE, SYNC, Connection, Server, Tls
 from ldap3.core.exceptions import LDAPCommunicationError, LDAPException
 from ldap3.utils.conv import escape_filter_chars
 from ldap3.utils.dn import escape_rdn
@@ -36,6 +37,8 @@ class LdapConfig:
     bind_password: str | None = None
     base_dn: str | None = None
     user_filter: str = "(sAMAccountName={username})"
+    # Extra CA certificates (PEM) to trust for LDAPS, besides the Windows certificate store.
+    ca_certs_file: str | None = None
 
 
 class LdapAuthenticator:
@@ -53,6 +56,9 @@ class LdapAuthenticator:
             use_ssl=config.use_ssl or config.url.lower().startswith("ldaps://"),
             connect_timeout=config.timeout_seconds,
             get_info=NONE,
+            # People's passwords go over this connection: the server must prove who it is.
+            # ldap3's own default is to accept any certificate.
+            tls=Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=config.ca_certs_file),
         )
         self._strategy = client_strategy
         self._connect_attempts = max(1, connect_attempts)
@@ -86,6 +92,17 @@ class LdapAuthenticator:
             display_name=_first(attributes, _DISPLAY_NAME),
             email=_first(attributes, _EMAIL),
         )
+
+    def check(self) -> None:
+        """Readiness: the server accepts a connection. Nobody logs in."""
+        connection = Connection(self._server, client_strategy=self._strategy,
+                                receive_timeout=self._config.timeout_seconds, raise_exceptions=False)
+        try:
+            connection.open()
+        except LDAPException as error:
+            raise DirectoryUnavailable(f"LDAP server can't be reached: {error}") from error
+        finally:
+            connection.unbind()
 
     def _find(self, username: str) -> tuple[str, dict] | None:
         """The DN and attributes of the one entry that matches the username, using the service account."""

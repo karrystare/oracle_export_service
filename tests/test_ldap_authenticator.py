@@ -1,4 +1,10 @@
-"""The LDAP adapter against ldap3's in-memory directory. Real TLS and real servers are checked by hand."""
+"""The LDAP adapter against ldap3's in-memory directory, and a local TLS server for certificate checks.
+Real servers are checked by hand (docs/manual-checks.md)."""
+
+import socket
+import ssl
+import threading
+from pathlib import Path
 
 import pytest
 from ldap3 import MOCK_SYNC, OFFLINE_AD_2012_R2, Connection, Server
@@ -80,3 +86,57 @@ def test_an_unreachable_server_is_reported_as_unavailable():
 
     with pytest.raises(DirectoryUnavailable):
         authenticator.authenticate("jdoe", "jdoe-pass")
+
+
+def test_the_readiness_check_connects_without_logging_in(server):
+    direct_bind(server).check()
+
+
+def test_the_readiness_check_reports_an_unreachable_server():
+    config = LdapConfig(url="ldap://127.0.0.1:1", user_dn_template=f"cn={{username}},{PEOPLE}", timeout_seconds=1)
+
+    with pytest.raises(DirectoryUnavailable):
+        LdapAuthenticator(config).check()
+
+
+DATA = Path(__file__).parent / "data"
+
+
+@pytest.fixture
+def tls_server():
+    """A local server that completes a TLS handshake with a self-signed certificate, then hangs up."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(DATA / "test-only-localhost.crt", DATA / "test-only-localhost.key")
+    # Both IPv4 and IPv6, since "localhost" may resolve to either.
+    listener = socket.create_server(("::", 0), family=socket.AF_INET6, dualstack_ipv6=True)
+    listener.settimeout(5)
+
+    def serve():
+        while True:
+            try:
+                connection, _ = listener.accept()
+            except OSError:
+                return
+            try:
+                with context.wrap_socket(connection, server_side=True):
+                    pass
+            except (ssl.SSLError, OSError):
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    yield f"ldaps://localhost:{listener.getsockname()[1]}"
+    listener.close()
+
+
+def test_ldaps_refuses_a_server_certificate_it_cannot_verify(tls_server):
+    config = LdapConfig(url=tls_server, user_dn_template=f"cn={{username}},{PEOPLE}", timeout_seconds=2)
+
+    with pytest.raises(DirectoryUnavailable):
+        LdapAuthenticator(config, connect_attempts=1).check()
+
+
+def test_ldaps_trusts_a_server_signed_by_the_configured_ca(tls_server):
+    config = LdapConfig(url=tls_server, user_dn_template=f"cn={{username}},{PEOPLE}", timeout_seconds=2,
+                        ca_certs_file=str(DATA / "test-only-localhost.crt"))
+
+    LdapAuthenticator(config, connect_attempts=1).check()

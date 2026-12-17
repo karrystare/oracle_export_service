@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
+from typing import TYPE_CHECKING
 
 from export_service.adapters.excel.template_inspector import OpenpyxlTemplateInspector
 from export_service.adapters.fakes.authenticator import FakeAuthenticator
@@ -22,6 +24,7 @@ from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
 from export_service.ports.directory import Authenticator
+from export_service.ports.health import HealthCheck
 from export_service.ports.jobs import JobRunner
 from export_service.ports.security import PasswordHasher
 from export_service.ports.system import SystemMonitor
@@ -29,9 +32,13 @@ from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
 from export_service.services.definitions import DefinitionService
 from export_service.services.jobs import JobService
+from export_service.services.readiness import ReadinessService
 from export_service.web.session import SessionCookies
 from export_service.worker.config import WorkerConfig
 from export_service.worker.main import run_in_child
+
+if TYPE_CHECKING:
+    from export_service.adapters.oracle.data_source import OracleClient
 
 
 @dataclass
@@ -47,6 +54,7 @@ class Container:
     definitions: DefinitionService
     jobs: JobService
     sessions: SessionCookies
+    readiness: ReadinessService
 
 
 def build_container(
@@ -56,10 +64,11 @@ def build_container(
     hasher: PasswordHasher | None = None,
     job_runner: JobRunner | None = None,
     monitor: SystemMonitor | None = None,
+    oracle_client: "OracleClient | None" = None,
 ) -> Container:
     """Wire every adapter and service.
 
-    Tests may pass a fake clock, authenticator, job runner, system monitor or a cheaper hasher.
+    Tests may pass a fake clock, authenticator, job runner, system monitor, Oracle client or a cheaper hasher.
     """
     clock = clock or SystemClock()
     monitor = monitor or PsutilSystemMonitor()
@@ -114,6 +123,7 @@ def build_container(
             clock=clock,
             secure=settings.session_cookie_secure,
         ),
+        readiness=ReadinessService(_health_checks(settings, database, authenticator, oracle_client), clock),
     )
 
 
@@ -127,6 +137,8 @@ def _job_runner(settings: Settings, monitor: SystemMonitor) -> JobRunner:
             fake_rows=settings.fake_rows,
             fake_columns=settings.fake_columns,
             oracle_client_lib_dir=lib_dir,
+            oracle_fetch_method=settings.oracle_fetch_method,
+            oracle_fetch_arraysize=settings.oracle_fetch_arraysize,
             connection_name=connection_name,
             oracle_dsn=connection.dsn if connection else None,
             oracle_user=connection.user if connection else None,
@@ -144,6 +156,25 @@ def _job_runner(settings: Settings, monitor: SystemMonitor) -> JobRunner:
     )
 
 
+def _health_checks(
+    settings: Settings, database: Database, authenticator: Authenticator, oracle_client: "OracleClient | None"
+) -> list[HealthCheck]:
+    checks = [HealthCheck("sqlite", database.check)]
+    if settings.data_source == "oracle":
+        if oracle_client is None:
+            # Imported only here: in demo mode the main process never loads the Oracle driver.
+            from export_service.adapters.oracle.data_source import OracleClient
+
+            lib_dir = str(settings.oracle_client_lib_dir) if settings.oracle_client_lib_dir else None
+            oracle_client = OracleClient(lib_dir=lib_dir, arraysize=settings.oracle_fetch_arraysize)
+        for name, connection in settings.oracle_connections.items():
+            ping = partial(oracle_client.ping, connection.dsn, connection.user, connection.password.get_secret_value())
+            checks.append(HealthCheck(f"oracle:{name}", ping))
+    if isinstance(authenticator, LdapAuthenticator):
+        checks.append(HealthCheck("ldap", authenticator.check))
+    return checks
+
+
 def _authenticator(settings: Settings) -> Authenticator:
     if settings.auth_backend == "fake":
         return FakeAuthenticator(any_password=settings.demo_password.get_secret_value())
@@ -158,5 +189,6 @@ def _authenticator(settings: Settings) -> Authenticator:
             bind_password=bind_password.get_secret_value() if bind_password else None,
             base_dn=settings.ldap_base_dn,
             user_filter=settings.ldap_user_filter,
+            ca_certs_file=str(settings.ldap_ca_certs_file) if settings.ldap_ca_certs_file else None,
         )
     )

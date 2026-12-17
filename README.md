@@ -28,6 +28,19 @@ Each Job runs in its own Worker process, so a Job that runs out of memory takes 
 - **Admission.** A queued Job waits while the server has less than `MIN_HOST_FREE_MEMORY` available.
 - **Cancel, restart, shutdown.** An Admin can cancel a queued or running Job. Jobs left unfinished by a crash become `failed_restart` on the next start. On shutdown, running Jobs get `SHUTDOWN_GRACE_SECONDS` before they're stopped (`failed_shutdown`). Disabling an Account cancels its queued Exports.
 
+### Oracle failures
+
+- **Oracle ends the session** during the fetch (ORA-00028, 02392, 02396, 03113, 03135): the Job is `failed_oracle_limit`, "Oracle cut the session after X min of fetching".
+- **Network errors when connecting** are retried with backoff, 3 tries in all. SQL errors and wrong passwords are not retried; the Job is `failed_error` with the ORA message.
+- **No Instant Client**, or one Windows can't load (usually a missing Visual C++ runtime): the Job and `/health/ready` both say which, and what to install.
+
+## Health checks
+
+- `GET /health/live` answers while the process is up.
+- `GET /health/ready` checks SQLite, each Oracle connection (connect, then `SELECT 1 FROM dual`) and LDAP (connect), and gives a status and time for each. It answers 503 when one fails. No login is needed. Why a check failed is shown only to a logged-in Admin, because it names servers; it's also in the log. Answers are reused for 15 seconds.
+
+Checking thick mode, the fetch methods and real LDAP against your own servers: [docs/manual-checks.md](docs/manual-checks.md).
+
 ### Demo mode
 
 With `DATA_SOURCE=fake` the service makes up `FAKE_ROWS` × `FAKE_COLUMNS` rows instead of querying Oracle. Lines in a Definition's SQL make a run misbehave on purpose, to show each failure without a real database:

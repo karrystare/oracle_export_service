@@ -26,6 +26,11 @@ class Database:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    def check(self) -> None:
+        """Readiness: the file opens and answers a query."""
+        with closing(self.connect()) as conn:
+            conn.execute("SELECT 1").fetchone()
+
     def initialise(self) -> int:
         """Create the file if needed, switch it to WAL and apply pending migrations.
 
