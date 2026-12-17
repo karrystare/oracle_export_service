@@ -1,0 +1,75 @@
+"""One Export in a Worker: fetch every row, then build each Output in memory, reporting as it goes.
+
+Runs inside the Worker's child process. The ports are built by worker.main from the settings it was given.
+"""
+
+import time
+from collections.abc import Callable
+
+from export_service.domain.jobs import ExportRequest, JobStage, JobStatus, OutputKind
+from export_service.ports.building import DataSource, ExcelWriter, JsonWriter, Placement
+from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerEvent, WorkerFailed, WorkerFinished
+
+Report = Callable[[WorkerEvent], None]
+
+
+def run_export(
+    request: ExportRequest,
+    source: DataSource,
+    excel: ExcelWriter,
+    json: JsonWriter,
+    report: Report,
+    progress_interval_seconds: float = 0.5,
+) -> None:
+    job_id = request.job_id
+    snapshot = request.snapshot
+    try:
+        report(StageReached(job_id, JobStage.FETCHING))
+        started = time.perf_counter()
+        frame = source.fetch(snapshot.sql_text, request.params, request.row_limit)
+        report(RowsFetched(job_id, rows=len(frame), columns=len(frame.columns),
+                           fetch_ms=_ms_since(started), fetch_method=source.method))
+
+        if snapshot.output_xlsx:
+            report(StageReached(job_id, JobStage.BUILDING_EXCEL, 0))
+            started = time.perf_counter()
+            build = excel.write(
+                request.template,
+                frame,
+                Placement(snapshot.target_sheet, snapshot.start_cell, snapshot.write_headers, snapshot.rows_per_sheet),
+                _throttled(job_id, report, progress_interval_seconds),
+            )
+            report(OutputBuilt(job_id, OutputKind.XLSX, size=len(build.data), build_ms=_ms_since(started),
+                               data=build.data if request.keep_outputs else None,
+                               sheets=build.sheets, cleaning_counts=build.cleaning_counts))
+            del build
+
+        if snapshot.output_json:
+            report(StageReached(job_id, JobStage.BUILDING_JSON))
+            started = time.perf_counter()
+            data = json.write(frame)
+            report(OutputBuilt(job_id, OutputKind.JSON, size=len(data), build_ms=_ms_since(started),
+                               data=data if request.keep_outputs else None))
+            del data
+    except Exception as error:
+        report(WorkerFailed(job_id, JobStatus.FAILED_ERROR, type(error).__name__, str(error)))
+        return
+    report(WorkerFinished(job_id))
+
+
+def _throttled(job_id: int, report: Report, interval: float) -> Callable[[int, int], None]:
+    """Excel progress, at most once per interval, and always the last row."""
+    last = time.monotonic()
+
+    def progress(done: int, total: int) -> None:
+        nonlocal last
+        now = time.monotonic()
+        if done >= total or now - last >= interval:
+            last = now
+            report(StageReached(job_id, JobStage.BUILDING_EXCEL, done))
+
+    return progress
+
+
+def _ms_since(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)

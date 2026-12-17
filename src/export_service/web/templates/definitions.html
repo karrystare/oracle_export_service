@@ -29,13 +29,17 @@
       <td>{{ d.connection_name }}</td>
       <td>{{ d.outputs | join(", ") }}</td>
       <td>{% if d.template_filename %}{{ d.template_filename }}<div class="muted small">{{ d.target_sheet }}!{{ d.start_cell }}</div>{% else %}—{% endif %}</td>
-      <td class="muted">never run</td>
+      {% set last = last_runs.get(d.id) %}
+      <td>{% if last %}<span data-status="{{ last.status.value }}" class="{{ 'error' if last.status.is_failure }}">
+          {%- if last.visible_to(account) %}<a href="/jobs/{{ last.id }}">{{ status_labels[last.status.value] }}</a>{% else %}{{ status_labels[last.status.value] }}{% endif -%}
+        </span>{% if last.rows is not none %}<div class="muted small">{{ "{:,}".format(last.rows) }} rows</div>{% endif %}
+        {%- else %}<span class="muted">never run</span>{% endif %}</td>
       <td class="muted">—</td>
       <td class="muted">—</td>
       <td>{{ d.updated_by_name or "" }}<div class="muted small">{{ d.updated_at.strftime("%Y-%m-%d %H:%M") }} UTC</div></td>
       <td>
         <div class="actions">
-          <span class="soon" title="Arrives with the first Export ticket">Run</span>
+          <a href="/definitions/{{ d.id }}/run">Run</a>
           {% if account.is_admin %}
           <a href="/definitions/{{ d.id }}/edit">Edit</a>
           <a href="/definitions/{{ d.id }}/copy">Copy</a>

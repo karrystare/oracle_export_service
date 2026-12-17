@@ -15,7 +15,7 @@ See spec §7.1 step 5, §7.3 and §11.
 **Fetching**
 - [ ] `ORACLE_FETCH_METHOD` is `read_sql` (the default) or `arrow` (oracledb's `fetch_df_all`, converted to pandas). The method used is recorded on the Job.
 - [ ] `ORACLE_FETCH_ARRAYSIZE` defaults to 5000.
-- [ ] LOBs come back as plain `str` or `bytes`, because LOB fetching is turned off. The Worker never holds LOB locators.
+- [x] LOBs come back as plain `str` or `bytes`, because LOB fetching is turned off. The Worker never holds LOB locators. *(Done in 05: the Oracle source sets `fetch_lobs = False`.)*
 
 **Oracle failures**
 - [ ] These errors during the fetch mean Oracle ended the session: ORA-00028, ORA-02392, ORA-02396, ORA-03113 and ORA-03135. They make the Job `failed_oracle_limit`, with the message "Oracle cut the session after X min of fetching".

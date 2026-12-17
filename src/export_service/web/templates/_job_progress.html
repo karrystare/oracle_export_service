@@ -1,0 +1,47 @@
+{# The live part of the job page. It polls itself until the Job ends. #}
+<div id="job-progress" class="card"{% if not job.status.is_finished %} hx-get="/jobs/{{ job.id }}/progress" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  <ol class="stages">
+    {% for stage in stages %}
+      <li data-stage="{{ stage.value }}"{% if stage == current %} aria-current="step"{% endif %}
+          class="{% if loop.index0 < current_index or job.status.value == 'succeeded' %}done{% elif stage == current and job.status.is_failure %}failed{% endif %}">
+        {{ stage_labels[stage.value] }}
+        {%- if stage.value == "building_excel" and stage == current and job.status.value == "running" %}
+          {%- if job.rows and job.rows_done >= job.rows %}
+          <span class="muted"> · saving the workbook</span>
+          {%- else %}
+          <span class="muted"> · row {{ "{:,}".format(job.rows_done) }} of {{ "{:,}".format(job.rows or 0) }}</span>
+          {%- endif %}
+        {%- elif stage.value == "queued" and job.stage.value == "starting" %}
+          <span class="muted"> · starting a worker</span>
+        {%- endif %}
+      </li>
+    {% endfor %}
+  </ol>
+
+  {% if job.status.is_failure or job.status.value == "cancelled" %}
+    <p class="notice error" data-status="{{ job.status.value }}"><strong>{{ status_labels[job.status.value] }}.</strong> {{ job.error_message or "" }}</p>
+  {% endif %}
+
+  {% if outputs %}
+    {% if expired %}
+      <p class="notice">This result expired; run again.
+        {% if not job.definition_deleted %}<a href="/definitions/{{ job.definition_id }}/run">Run again</a>{% endif %}</p>
+    {% else %}
+      <div class="actions">
+        {% for kind, available in outputs %}
+          {% if available %}<a class="button" href="/jobs/{{ job.id }}/download/{{ kind.value }}">Download {{ "Excel" if kind.value == "xlsx" else "JSON" }}</a>{% endif %}
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endif %}
+
+  <dl class="facts small">
+    <dt>Status</dt><dd data-status="{{ job.status.value }}">{{ status_labels[job.status.value] }}</dd>
+    {% if job.rows is not none %}<dt>Rows</dt><dd>{{ "{:,}".format(job.rows) }} × {{ job.columns }} columns</dd>{% endif %}
+    {% if job.fetch_ms is not none %}<dt>Fetch</dt><dd>{{ seconds(job.fetch_ms) }} ({{ job.fetch_method }})</dd>{% endif %}
+    {% if job.xlsx_ms is not none %}<dt>Excel</dt><dd>{{ seconds(job.xlsx_ms) }} · {{ size(job.xlsx_bytes) }} · {{ job.sheets }} sheet{{ "s" if job.sheets != 1 }}</dd>{% endif %}
+    {% if job.json_ms is not none %}<dt>JSON</dt><dd>{{ seconds(job.json_ms) }} · {{ size(job.json_bytes) }}</dd>{% endif %}
+    {% if job.cleaning_counts %}<dt>Cleaned for Excel</dt><dd>{% for what, count in job.cleaning_counts.items() %}{{ count }} {{ what | replace("_", " ") }}{{ ", " if not loop.last }}{% endfor %}</dd>{% endif %}
+    {% if job.worker_pid %}<dt>Worker</dt><dd>process {{ job.worker_pid }}</dd>{% endif %}
+  </dl>
+</div>

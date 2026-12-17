@@ -8,21 +8,28 @@ from export_service.adapters.fakes.authenticator import FakeAuthenticator
 from export_service.adapters.ldap.authenticator import LdapAuthenticator, LdapConfig
 from export_service.adapters.runtime.clock import SystemClock
 from export_service.adapters.runtime.environment import RuntimePaths
+from export_service.adapters.runtime.process_runner import ProcessJobRunner
+from export_service.adapters.runtime.result_store import InMemoryResultStore
 from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
 from export_service.adapters.sqlite.accounts import SqliteAccountRepository
 from export_service.adapters.sqlite.audit import SqliteAuditLog
 from export_service.adapters.sqlite.database import Database
 from export_service.adapters.sqlite.definitions import SqliteDefinitionRepository
+from export_service.adapters.sqlite.jobs import SqliteJobRepository
 from export_service.config import Settings
 from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
 from export_service.ports.directory import Authenticator
+from export_service.ports.jobs import JobRunner
 from export_service.ports.security import PasswordHasher
 from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
 from export_service.services.definitions import DefinitionService
+from export_service.services.jobs import JobService
 from export_service.web.session import SessionCookies
+from export_service.worker.config import WorkerConfig
+from export_service.worker.main import run_in_child
 
 
 @dataclass
@@ -36,6 +43,7 @@ class Container:
     auth: AuthService
     access: AccessAdminService
     definitions: DefinitionService
+    jobs: JobService
     sessions: SessionCookies
 
 
@@ -44,14 +52,16 @@ def build_container(
     clock: Clock | None = None,
     authenticator: Authenticator | None = None,
     hasher: PasswordHasher | None = None,
+    job_runner: JobRunner | None = None,
 ) -> Container:
-    """Wire every adapter and service. Tests may pass a fake clock, authenticator or a cheaper hasher."""
+    """Wire every adapter and service. Tests may pass a fake clock, authenticator, job runner or a cheaper hasher."""
     clock = clock or SystemClock()
     authenticator = authenticator or _authenticator(settings)
     paths = RuntimePaths.under(settings.var_dir)
     database = Database(paths.database_file)
     accounts = SqliteAccountRepository(database)
     audit = SqliteAuditLog(database)
+    definition_store = SqliteDefinitionRepository(database)
     initial_password = settings.local_admin_initial_password
     return Container(
         settings=settings,
@@ -71,11 +81,20 @@ def build_container(
         ),
         access=AccessAdminService(accounts=accounts, audit=audit, clock=clock),
         definitions=DefinitionService(
-            definitions=SqliteDefinitionRepository(database),
+            definitions=definition_store,
             audit=audit,
             clock=clock,
             inspector=OpenpyxlTemplateInspector(),
             connection_names=list(settings.oracle_connections),
+        ),
+        jobs=JobService(
+            jobs=SqliteJobRepository(database),
+            definitions=definition_store,
+            runner=job_runner or _job_runner(settings),
+            results=InMemoryResultStore(
+                clock, ttl=timedelta(minutes=settings.result_ttl_minutes), max_bytes=settings.result_store_max_bytes
+            ),
+            clock=clock,
         ),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),
@@ -84,6 +103,25 @@ def build_container(
             secure=settings.session_cookie_secure,
         ),
     )
+
+
+def _job_runner(settings: Settings) -> JobRunner:
+    lib_dir = str(settings.oracle_client_lib_dir) if settings.oracle_client_lib_dir else None
+
+    def config_for(connection_name: str) -> WorkerConfig:
+        connection = settings.oracle_connections.get(connection_name)
+        return WorkerConfig(
+            data_source=settings.data_source,
+            fake_rows=settings.fake_rows,
+            fake_columns=settings.fake_columns,
+            oracle_client_lib_dir=lib_dir,
+            connection_name=connection_name,
+            oracle_dsn=connection.dsn if connection else None,
+            oracle_user=connection.user if connection else None,
+            oracle_password=connection.password.get_secret_value() if connection else None,
+        )
+
+    return ProcessJobRunner(target=run_in_child, config_for=config_for, max_workers=settings.worker_max)
 
 
 def _authenticator(settings: Settings) -> Authenticator:

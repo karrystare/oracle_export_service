@@ -56,6 +56,20 @@ class Settings(BaseSettings):
     # Oracle connections by name, as JSON: {"DWH": {"dsn": "...", "user": "...", "password": "..."}}
     oracle_connections: dict[str, OracleConnection] = Field(default_factory=dict)
 
+    # Where rows come from. "fake" is for demo mode and tests: made-up rows, no Oracle needed.
+    data_source: Literal["oracle", "fake"] = "oracle"
+    # Oracle Instant Client folder for thick mode. Empty: found on PATH.
+    oracle_client_lib_dir: Path | None = None
+    # With DATA_SOURCE=fake, every query returns this many made-up rows and columns.
+    fake_rows: int = Field(default=100_000, ge=0)
+    fake_columns: int = Field(default=12, ge=1)
+
+    # How many Jobs run at once, each in its own Worker process.
+    worker_max: int = Field(default=4, ge=1, le=32)
+    # Export Outputs wait in memory this long, within this many bytes in total (oldest go first).
+    result_ttl_minutes: int = Field(default=30, ge=1)
+    result_store_max_bytes: int = Field(default=2 * 1024**3, ge=1)
+
     log_level: str = "INFO"
     log_file_max_bytes: int = 10 * 1024 * 1024
     log_file_backups: int = 5

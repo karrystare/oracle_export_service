@@ -18,3 +18,46 @@ def _navigation(request: Request) -> dict:
 
 
 templates = Jinja2Templates(directory=WEB_DIR / "templates", context_processors=[_navigation])
+
+STATUS_LABELS = {
+    "queued": "Queued",
+    "running": "Running",
+    "succeeded": "Succeeded",
+    "skipped": "Skipped",
+    "failed_disk": "Failed: disk full",
+    "failed_oom": "Failed: out of memory",
+    "failed_killed": "Failed: worker ended unexpectedly",
+    "failed_oracle_limit": "Failed: Oracle cut the session",
+    "failed_error": "Failed: error",
+    "failed_timeout": "Failed: took too long",
+    "failed_restart": "Failed: service restarted",
+    "failed_shutdown": "Failed: service shut down",
+    "cancelled": "Cancelled",
+}
+STAGE_LABELS = {
+    "queued": "Queued",
+    "starting": "Starting",
+    "fetching": "Fetching",
+    "building_excel": "Building Excel",
+    "building_json": "Building JSON",
+    "ready": "Ready",
+}
+
+
+def _seconds(milliseconds: int | None) -> str:
+    if milliseconds is None:
+        return "—"
+    return f"{milliseconds / 1000:,.1f} s"
+
+
+def _size(count: int | None) -> str:
+    if count is None:
+        return "—"
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if count < 1024 or unit == "GB":
+            return f"{count:,} {unit}" if unit == "bytes" else f"{count:,.1f} {unit}"
+        count /= 1024
+    return str(count)
+
+
+templates.env.globals.update(status_labels=STATUS_LABELS, stage_labels=STAGE_LABELS, seconds=_seconds, size=_size)

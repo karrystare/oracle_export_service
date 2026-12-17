@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Jobs · Oracle Export Service{% endblock %}
+{% block nav %}{% with active="/jobs" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+{% block content %}
+<h1>Jobs</h1>
+<form class="filters" method="get" action="/jobs">
+  <select name="definition" aria-label="Definition">
+    <option value="">All definitions</option>
+    {% for d in definitions %}<option value="{{ d.id }}"{% if d.id == chosen.definition %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+  </select>
+  <select name="status" aria-label="Status">
+    <option value="">Any status</option>
+    {% for status in statuses %}<option value="{{ status.value }}"{% if status.value == chosen.status %} selected{% endif %}>{{ status_labels[status.value] }}</option>{% endfor %}
+  </select>
+  {% if account.is_admin %}
+  <select name="account" aria-label="Run by">
+    <option value="">Anyone</option>
+    {% for person in people %}<option value="{{ person.id }}"{% if person.id == chosen.account %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <button type="submit" class="secondary">Filter</button>
+</form>
+
+{% if jobs %}
+<table class="list">
+  <thead><tr><th>Job</th><th>Definition</th><th>Run by</th><th>Status</th><th>Rows</th><th>Queued</th><th>Took</th><th>Outputs</th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+    <tr data-job="{{ job.id }}">
+      <td><a href="/jobs/{{ job.id }}">#{{ job.id }}</a></td>
+      <td>{{ job.snapshot.name }}{% if job.definition_deleted %} <span class="tag">definition deleted</span>{% endif %}</td>
+      <td>{{ job.requested_by_name or "Scheduler" }}</td>
+      <td data-status="{{ job.status.value }}" class="{{ 'error' if job.status.is_failure }}">{{ status_labels[job.status.value] }}</td>
+      <td>{{ "{:,}".format(job.rows) if job.rows is not none else "—" }}</td>
+      <td class="small">{{ job.queued_at.strftime("%Y-%m-%d %H:%M") }}</td>
+      <td class="small">{% if job.started_at and job.finished_at %}{{ seconds(((job.finished_at - job.started_at).total_seconds() * 1000) | int) }}{% else %}—{% endif %}</td>
+      <td class="small">{% if job.xlsx_bytes %}Excel {{ size(job.xlsx_bytes) }}{% endif %}{% if job.xlsx_bytes and job.json_bytes %} · {% endif %}{% if job.json_bytes %}JSON {{ size(job.json_bytes) }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No jobs{% if chosen.definition or chosen.status or chosen.account %} match{% else %} yet{% endif %}.</p>
+{% endif %}
+{% endblock %}

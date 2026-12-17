@@ -1,0 +1,123 @@
+"""The Job Log in SQLite. Only the main process writes to it; Workers report over a pipe."""
+
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from enum import Enum
+
+from export_service.adapters.sqlite.database import Database
+from export_service.domain.jobs import DefinitionSnapshot, Job, JobKind, JobStage, JobStatus
+from export_service.ports.jobs import NewJob
+
+_SELECT = """
+    SELECT j.*, COALESCE(a.display_name, a.username) AS requested_by_name,
+           d.deleted_at IS NOT NULL AS definition_deleted
+    FROM jobs j
+    JOIN definitions d ON d.id = j.definition_id
+    LEFT JOIN accounts a ON a.id = j.requested_by
+"""
+
+# Columns update() may set. Anything else is a programming error, never SQL from outside.
+_UPDATABLE = {
+    "status", "stage", "error_type", "error_message", "started_at", "finished_at", "rows", "columns", "sheets",
+    "fetch_ms", "xlsx_ms", "json_ms", "peak_rss_bytes", "memory_cap_bytes", "rows_done_at_failure", "xlsx_bytes",
+    "json_bytes", "host_total_mem", "host_avail_mem_at_start", "concurrent_jobs_at_start", "worker_pid",
+    "fetch_method", "cleaning_counts",
+}
+
+
+class SqliteJobRepository:
+    def __init__(self, database: Database) -> None:
+        self._db = database
+
+    def add(self, job: NewJob) -> Job:
+        with closing(self._db.connect()) as conn:
+            cursor = conn.execute(
+                "INSERT INTO jobs (kind, definition_id, definition_snapshot, params, requested_by, row_limit, "
+                "status, stage, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (job.kind.value, job.definition_id, job.snapshot_json, job.params_json, job.requested_by,
+                 job.row_limit, JobStatus.QUEUED.value, JobStage.QUEUED.value, job.queued_at.isoformat()),
+            )
+            job_id = cursor.lastrowid
+        return self.get(job_id)
+
+    def get(self, job_id: int) -> Job | None:
+        rows = self._query(f"{_SELECT} WHERE j.id = ?", (job_id,))
+        return rows[0] if rows else None
+
+    def find(self, requested_by=None, definition_id=None, status=None, limit: int = 200) -> list[Job]:
+        clauses, params = [], []
+        for column, value in (("j.requested_by", requested_by), ("j.definition_id", definition_id),
+                              ("j.status", status.value if status else None)):
+            if value is not None:
+                clauses.append(f"{column} = ?")
+                params.append(value)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return self._query(f"{_SELECT} {where} ORDER BY j.id DESC LIMIT ?", (*params, limit))
+
+    def last_runs(self) -> dict[int, Job]:
+        rows = self._query(
+            f"{_SELECT} WHERE j.id IN (SELECT MAX(id) FROM jobs WHERE kind IN (?, ?) GROUP BY definition_id)",
+            (JobKind.EXPORT.value, JobKind.SCHEDULED.value),
+        )
+        return {job.definition_id: job for job in rows}
+
+    def update(self, job_id: int, **fields) -> None:
+        unknown = set(fields) - _UPDATABLE
+        if unknown:
+            raise ValueError(f"Not Job Log columns: {sorted(unknown)}")
+        assignments = ", ".join(f'"{column}" = ?' for column in fields)
+        with closing(self._db.connect()) as conn:
+            conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*map(_stored, fields.values()), job_id))
+
+    def _query(self, sql: str, params: tuple) -> list[Job]:
+        with closing(self._db.connect()) as conn:
+            conn.row_factory = sqlite3.Row
+            return [_job(row) for row in conn.execute(sql, params)]
+
+
+def _stored(value):
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return json.dumps(value)
+    return value
+
+
+def _time(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _job(row: sqlite3.Row) -> Job:
+    return Job(
+        id=row["id"],
+        kind=JobKind(row["kind"]),
+        definition_id=row["definition_id"],
+        snapshot=DefinitionSnapshot.from_dict(json.loads(row["definition_snapshot"])),
+        params=json.loads(row["params"]),
+        requested_by=row["requested_by"],
+        status=JobStatus(row["status"]),
+        stage=JobStage(row["stage"]),
+        queued_at=_time(row["queued_at"]),
+        started_at=_time(row["started_at"]),
+        finished_at=_time(row["finished_at"]),
+        error_type=row["error_type"],
+        error_message=row["error_message"],
+        rows=row["rows"],
+        columns=row["columns"],
+        sheets=row["sheets"],
+        fetch_ms=row["fetch_ms"],
+        xlsx_ms=row["xlsx_ms"],
+        json_ms=row["json_ms"],
+        xlsx_bytes=row["xlsx_bytes"],
+        json_bytes=row["json_bytes"],
+        worker_pid=row["worker_pid"],
+        fetch_method=row["fetch_method"],
+        peak_rss_bytes=row["peak_rss_bytes"],
+        requested_by_name=row["requested_by_name"],
+        definition_deleted=bool(row["definition_deleted"]),
+        cleaning_counts=json.loads(row["cleaning_counts"]) if row["cleaning_counts"] else {},
+    )

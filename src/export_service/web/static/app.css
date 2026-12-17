@@ -56,3 +56,13 @@ label.inline input { display: inline; width: auto; margin: 0; }
 .field-error { margin: -.5rem 0 .8rem; font-size: .85rem; }
 .parameters { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: -.4rem 0 .4rem; }
 .parameters code { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 .3rem; }
+.narrow { max-width: 36rem; }
+.tag { display: inline-block; font-size: .75rem; font-weight: 600; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 .5rem; vertical-align: middle; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0 0 1rem; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; }
+ol.stages { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin: 0 0 1rem; }
+ol.stages li { padding: .35rem .8rem; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+ol.stages li.done { color: var(--text); background: #e8f5e9; border-color: #a5d6a7; }
+ol.stages li[aria-current="step"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+ol.stages li.failed { color: var(--error); border-color: var(--error); background: #fdecea; }
