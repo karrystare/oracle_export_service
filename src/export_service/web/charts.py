@@ -1,10 +1,13 @@
 """Charts drawn on the server as SVG: no script to load, and they print sharply to PDF."""
 
 from dataclasses import dataclass
+from datetime import tzinfo
 
+from export_service.domain.dashboard import Ceiling, PeakBar
 from export_service.domain.jobs import Job, JobStatus
-from export_service.domain.ramp import RampTest
+from export_service.domain.ramp import RampStatus, RampTest
 from export_service.domain.units import format_bytes
+from export_service.web.templating import STATUS_LABELS
 
 GB = 1024**3
 
@@ -89,3 +92,76 @@ def _tick_step(top_gb: float) -> float:
         if top_gb / step <= 6:
             return step
     return 256
+
+
+# The dashboard's Peak Memory chart ------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Bar:
+    job_id: int
+    x: float
+    y: float
+    width: float
+    height: float
+    failed: bool
+    title: str
+    href: str | None  # only to Jobs the viewer may open
+
+
+@dataclass(frozen=True)
+class DayMark:
+    x: float
+    label: str
+
+
+@dataclass(frozen=True)
+class PeakChart:
+    """One bar per finished Job, in the order they finished, with each day's first bar labelled."""
+
+    width: int
+    height: int
+    left: int
+    right: int
+    top: int
+    bottom: int
+    bars: list[Bar]
+    ticks: list[Tick]
+    days: list[DayMark]
+
+
+def peak_chart(peaks: list[PeakBar], account, zone: tzinfo, width: int = 720, height: int = 220) -> PeakChart | None:
+    if not peaks:
+        return None
+    left, right, top, bottom = 56, width - 16, 12, height - 28
+    top_bytes = max(peak.peak_bytes for peak in peaks) * 1.1
+    slot = (right - left) / len(peaks)
+    bar_width = max(min(slot * 0.8, 24.0), 1.0)
+    step_gb = _tick_step(top_bytes / GB)
+    bars, days, last_day = [], [], None
+    for index, peak in enumerate(peaks):
+        height_px = (bottom - top) * peak.peak_bytes / top_bytes
+        x = left + slot * index + (slot - bar_width) / 2
+        label = STATUS_LABELS.get(peak.status.value, peak.status.value)
+        bars.append(Bar(peak.job_id, x, bottom - height_px, bar_width, height_px, peak.status.is_failure,
+                        f"Job {peak.job_id} · {peak.definition_name} · {format_bytes(peak.peak_bytes)} · {label}",
+                        f"/jobs/{peak.job_id}" if peak.visible_to(account) else None))
+        day = peak.finished_at.astimezone(zone).date()
+        if day != last_day:
+            days.append(DayMark(x, day.strftime("%a %d")))
+            last_day = day
+    ticks = []
+    value = 0.0
+    while value * GB <= top_bytes:
+        ticks.append(Tick(bottom - (bottom - top) * value * GB / top_bytes, f"{value:g} GB"))
+        value += step_gb
+    return PeakChart(width, height, left, right, top, bottom, bars, ticks, days)
+
+
+def ceiling_text(ceiling: Ceiling) -> str:
+    """1M rows pass · 1.5M fail, for the dashboard's Ceilings tile."""
+    passed = f"{short_rows(ceiling.last_pass_rows)} rows pass" if ceiling.last_pass_rows else "no step passed"
+    if ceiling.status is RampStatus.CEILING_FOUND:
+        return f"{passed} · {short_rows(ceiling.first_fail_rows or 0)} fail"
+    if ceiling.status is RampStatus.TABLE_EXHAUSTED:
+        return f"{passed} · whole table"
+    return f"{passed} · no step failed"

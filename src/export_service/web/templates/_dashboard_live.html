@@ -1,0 +1,44 @@
+<div id="dashboard-live" hx-get="/dashboard/live" hx-trigger="every 2s" hx-swap="outerHTML">
+<section class="tiles">
+  <div class="tile" data-tile="workers"><span class="figure">{{ live.workers_busy }} / {{ live.worker_max }}</span> <span class="caption">workers busy</span></div>
+  <div class="tile" data-tile="memory"><span class="figure">{{ size(live.memory_used) }} / {{ size(live.memory_total) }}</span> <span class="caption">server RAM in use</span></div>
+  <div class="tile" data-tile="jobs-today"><span class="figure">{{ live.today.jobs }}</span> <span class="caption">jobs today</span></div>
+  <div class="tile" data-tile="failures-today"><span class="figure{% if live.today.failed %} bad{% endif %}">{{ live.today.failed }}</span> <span class="caption">failed today</span>
+    {%- if live.today.failed %} <span class="detail">{% for status, count in live.today.failures_by_kind() %}{{ count }} {{ status_labels[status.value] | replace("Failed: ", "") }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</div>
+  <div class="tile" data-tile="failed-schedules"><span class="figure{% if live.failed_schedules %} bad{% endif %}">{{ live.failed_schedules }}</span> <span class="caption">failed Scheduled Runs</span></div>
+  <div class="tile" data-tile="disk"><span class="figure">{{ size(live.disk_free) }}</span> <span class="caption">free on the output drive</span></div>
+  <div class="tile" data-tile="ceilings"><span class="caption">Last measured Ceiling</span>
+    {%- if live.ceilings %}
+    <ul class="ceilings">
+      {%- for ceiling in live.ceilings %}
+      <li><a href="/ramp-tests/{{ ceiling.ramp_test_id }}">{{ ceiling.definition_name }}</a>{% if ceiling.is_demo %} <span class="tag">demo data</span>{% endif %} <span class="figure-sm">{{ ceiling_text(ceiling) }}</span></li>
+      {%- endfor %}
+    </ul>
+    {%- else %} <span class="detail">No Ramp Test has measured one yet.</span>{% endif %}</div>
+</section>
+
+<section class="card running">
+  <h2>Running now</h2>
+  {% if live.running %}
+  <table class="list">
+    <thead><tr><th>Job</th><th>Definition</th><th>Started by</th><th>Stage</th><th class="num">Rows</th><th class="num">RAM now</th><th class="num">Elapsed</th></tr></thead>
+    <tbody>
+    {% for job in live.running %}
+      <tr data-running="{{ job.job_id }}">
+        <td>{% if job.visible_to(account) %}<a href="/jobs/{{ job.job_id }}">{{ job.job_id }}</a>{% else %}{{ job.job_id }}{% endif %}</td>
+        <td>{{ job.definition_name }}</td>
+        <td>{{ job.started_by }}</td>
+        <td>{{ stage_labels[job.stage.value] }}</td>
+        <td class="num">{{ "{:,}".format(job.rows_done) if job.rows_done else "—" }}</td>
+        <td class="num">{{ size(job.memory_now) }}</td>
+        <td class="num">{{ duration(live.elapsed_seconds(job)) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Nothing is running.</p>
+  {% endif %}
+  {% if live.queued %}<p class="muted small">{{ live.queued }} more queued.</p>{% endif %}
+</section>
+</div>

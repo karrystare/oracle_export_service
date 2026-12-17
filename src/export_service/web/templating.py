@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
-from export_service.domain.units import format_bytes
+from export_service.domain.units import format_bytes, format_duration
 
 WEB_DIR = Path(__file__).resolve().parent
 STATIC_DIR = WEB_DIR / "static"
@@ -62,5 +62,6 @@ CLEANING_LABELS = {
 }
 
 templates.env.globals.update(
-    status_labels=STATUS_LABELS, stage_labels=STAGE_LABELS, cleaning_labels=CLEANING_LABELS, seconds=_seconds, size=_size
+    status_labels=STATUS_LABELS, stage_labels=STAGE_LABELS, cleaning_labels=CLEANING_LABELS, seconds=_seconds, size=_size,
+    duration=format_duration,
 )

@@ -253,7 +253,7 @@ These were agreed from wireframes during brainstorming. The wireframes are saved
 | Users & access requests | admin | **Tabs:** Pending, Approved, Rejected, Disabled. **Actions:** Approve (with a role chosen from a dropdown), Reject, change role, Disable, Re-enable. The local admin's row is shown but can't be changed. A count of pending requests appears in the navigation. |
 | Change password | local admin | Forced on first login. |
 
-The UI is server-rendered with **Jinja2 + HTMX** for live updates (polling the job page and dashboard every 1 to 2 s) and **Chart.js** for charts. *(My call.)* All static files are bundled with the app and not loaded from a CDN, so the UI works on a closed corporate network. There is no Node build step.
+The UI is server-rendered with **Jinja2 + HTMX** for live updates (polling the job page and dashboard every 1 to 2 s) and charts drawn on the server as SVG. *(My call. The plan was Chart.js; SVG needs no script, prints sharply and was enough for both charts.)* All static files are bundled with the app and not loaded from a CDN, so the UI works on a closed corporate network. There is no Node build step.
 
 ## 9. Architecture
 
@@ -479,7 +479,7 @@ To keep the service running after a reboot, the README shows how to set up a Win
 - The local admin must change the password on first login, and can't be deleted or demoted.
 - Any admin can approve users.
 - LDAP groups are not used.
-- The UI uses Jinja2 + HTMX + Chart.js, all bundled locally.
+- The UI uses Jinja2 + HTMX, bundled locally, with charts drawn on the server as SVG.
 - The composition root is hand-written; no DI library.
 - Demo mode uses fake LDAP and a fake Oracle source, with a DEMO DATA banner.
 - JSON output format is described in §7.1, step 7.

@@ -19,6 +19,8 @@ from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
 from export_service.adapters.sqlite.accounts import SqliteAccountRepository
 from export_service.adapters.sqlite.audit import SqliteAuditLog
 from export_service.adapters.sqlite.database import Database
+from export_service.adapters.runtime.disk_space import ShutilDiskSpace
+from export_service.adapters.sqlite.dashboard import SqliteDashboardQueries
 from export_service.adapters.sqlite.definitions import SqliteDefinitionRepository
 from export_service.adapters.sqlite.http_metrics import SqliteHttpMetricsStore
 from export_service.adapters.sqlite.jobs import SqliteJobRepository
@@ -32,9 +34,10 @@ from export_service.ports.directory import Authenticator
 from export_service.ports.health import HealthCheck
 from export_service.ports.jobs import JobRunner
 from export_service.ports.security import PasswordHasher
-from export_service.ports.system import SystemMonitor
+from export_service.ports.system import DiskSpace, SystemMonitor
 from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
+from export_service.services.dashboard import DashboardService
 from export_service.services.definitions import DefinitionService
 from export_service.services.housekeeping import Housekeeping
 from export_service.services.http_metrics import HttpMetricsService
@@ -74,6 +77,7 @@ class Container:
     http_metrics: HttpMetricsService
     housekeeping: Housekeeping
     housekeeping_poller: Poller
+    dashboard: DashboardService
     sessions: SessionCookies
     readiness: ReadinessService
 
@@ -86,10 +90,12 @@ def build_container(
     job_runner: JobRunner | None = None,
     monitor: SystemMonitor | None = None,
     oracle_client: "OracleClient | None" = None,
+    disk: DiskSpace | None = None,
 ) -> Container:
     """Wire every adapter and service.
 
-    Tests may pass a fake clock, authenticator, job runner, system monitor, Oracle client or a cheaper hasher.
+    Tests may pass a fake clock, authenticator, job runner, system monitor, disk, Oracle client or a cheaper
+    hasher.
     """
     clock = clock or SystemClock()
     monitor = monitor or PsutilSystemMonitor()
@@ -128,6 +134,9 @@ def build_container(
     http_store = SqliteHttpMetricsStore(database)
     http_metrics = HttpMetricsService(http_store, clock)
     housekeeping = Housekeeping(http_metrics, http_store, job_log, clock, settings.metrics_retention_days)
+    dashboard = DashboardService(SqliteDashboardQueries(database), schedules, http_metrics, monitor,
+                                 disk or ShutilDiskSpace(), clock, settings.schedule_zone, settings.worker_max,
+                                 paths.outputs_dir)
     initial_password = settings.local_admin_initial_password
     return Container(
         settings=settings,
@@ -164,6 +173,7 @@ def build_container(
         schedule_poller=Poller(schedules.poll, settings.schedule_poll_seconds, "schedule-poller"),
         http_metrics=http_metrics,
         housekeeping=housekeeping,
+        dashboard=dashboard,
         housekeeping_poller=Poller(housekeeping.tick, HOUSEKEEPING_SECONDS, "housekeeping"),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),
