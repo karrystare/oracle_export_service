@@ -1,0 +1,51 @@
+"""App factory: builds the FastAPI app from settings."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from export_service.adapters.runtime.environment import prepare_runtime
+from export_service.config import Settings
+from export_service.container import Container, build_container
+from export_service.observability.access_log import AccessLogMiddleware
+from export_service.observability.logging_setup import configure_logging
+from export_service.observability.request_context import RequestIdMiddleware
+from export_service.web import health
+
+logger = logging.getLogger("export_service")
+
+
+def create_app(settings: Settings, container: Container | None = None) -> FastAPI:
+    """Build the app. Tests may pass a container wired with fakes."""
+    container = container or build_container(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        prepare_runtime(container.paths)
+        logging_handle = configure_logging(
+            container.paths.logs_dir,
+            level=settings.log_level,
+            max_bytes=settings.log_file_max_bytes,
+            backups=settings.log_file_backups,
+        )
+        try:
+            schema_version = container.database.initialise()
+            logger.info(
+                "service started",
+                extra={"var_dir": str(container.paths.var_dir), "schema_version": schema_version},
+            )
+            yield
+            logger.info("service stopping")
+        finally:
+            logging_handle.close()
+
+    app = FastAPI(title="Oracle Export Service", lifespan=lifespan)
+    app.state.container = container
+    # Starlette runs the last-added middleware outermost: the request ID is set
+    # before the access log line is written.
+    app.add_middleware(AccessLogMiddleware)
+    app.add_middleware(RequestIdMiddleware)
+    app.include_router(health.router)
+    return app
