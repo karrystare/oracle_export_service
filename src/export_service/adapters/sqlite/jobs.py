@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import Enum
 
 from export_service.adapters.sqlite.database import Database
-from export_service.domain.jobs import DefinitionSnapshot, Job, JobKind, JobStage, JobStatus
+from export_service.domain.jobs import DefinitionSnapshot, Job, JobEvent, JobKind, JobStage, JobStatus
 from export_service.ports.jobs import NewJob
 
 _SELECT = """
@@ -35,9 +35,10 @@ class SqliteJobRepository:
         with closing(self._db.connect()) as conn:
             cursor = conn.execute(
                 "INSERT INTO jobs (kind, definition_id, definition_snapshot, params, requested_by, row_limit, "
-                "status, stage, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "memory_cap_bytes, status, stage, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (job.kind.value, job.definition_id, job.snapshot_json, job.params_json, job.requested_by,
-                 job.row_limit, JobStatus.QUEUED.value, JobStage.QUEUED.value, job.queued_at.isoformat()),
+                 job.row_limit, job.memory_cap_bytes, JobStatus.QUEUED.value, JobStage.QUEUED.value,
+                 job.queued_at.isoformat()),
             )
             job_id = cursor.lastrowid
         return self.get(job_id)
@@ -70,6 +71,26 @@ class SqliteJobRepository:
         assignments = ", ".join(f'"{column}" = ?' for column in fields)
         with closing(self._db.connect()) as conn:
             conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*map(_stored, fields.values()), job_id))
+
+    def unfinished(self) -> list[Job]:
+        return self._query(f"{_SELECT} WHERE j.status IN (?, ?) ORDER BY j.id",
+                           (JobStatus.QUEUED.value, JobStatus.RUNNING.value))
+
+    def add_event(self, event: JobEvent) -> None:
+        with closing(self._db.connect()) as conn:
+            conn.execute(
+                "INSERT INTO job_events (job_id, ts, stage, message, rss_bytes, rows_done) VALUES (?, ?, ?, ?, ?, ?)",
+                (event.job_id, event.ts.isoformat(), event.stage.value if event.stage else None, event.message,
+                 event.rss_bytes, event.rows_done),
+            )
+
+    def events(self, job_id: int) -> list[JobEvent]:
+        with closing(self._db.connect()) as conn:
+            rows = conn.execute(
+                "SELECT job_id, ts, stage, message, rss_bytes, rows_done FROM job_events WHERE job_id = ? "
+                "ORDER BY ts, id", (job_id,)).fetchall()
+        return [JobEvent(job_id=row[0], ts=_time(row[1]), stage=JobStage(row[2]) if row[2] else None,
+                         message=row[3], rss_bytes=row[4], rows_done=row[5]) for row in rows]
 
     def _query(self, sql: str, params: tuple) -> list[Job]:
         with closing(self._db.connect()) as conn:
@@ -117,6 +138,11 @@ def _job(row: sqlite3.Row) -> Job:
         worker_pid=row["worker_pid"],
         fetch_method=row["fetch_method"],
         peak_rss_bytes=row["peak_rss_bytes"],
+        memory_cap_bytes=row["memory_cap_bytes"],
+        rows_done_at_failure=row["rows_done_at_failure"],
+        host_total_mem=row["host_total_mem"],
+        host_avail_mem_at_start=row["host_avail_mem_at_start"],
+        concurrent_jobs_at_start=row["concurrent_jobs_at_start"],
         requested_by_name=row["requested_by_name"],
         definition_deleted=bool(row["definition_deleted"]),
         cleaning_counts=json.loads(row["cleaning_counts"]) if row["cleaning_counts"] else {},

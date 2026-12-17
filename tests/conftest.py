@@ -12,14 +12,15 @@ from export_service.adapters.fakes.authenticator import FakeAuthenticator
 from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.clock import FakeClock
 from export_service.adapters.fakes.data_source import FakeDataSource
+from export_service.adapters.fakes.system_monitor import FakeSystemMonitor
 from export_service.adapters.json.writer import PandasJsonWriter
 from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
 from export_service.config import Settings
 from export_service.container import build_container
 from export_service.domain.accounts import AccountSource, AccountStatus, NewAccount
-from export_service.domain.jobs import ExportRequest
+from export_service.domain.jobs import ExportRequest, JobStatus
 from export_service.main import create_app
-from export_service.ports.jobs import WorkerStarted
+from export_service.ports.jobs import WorkerFailed, WorkerStarted
 from export_service.worker.export import run_export
 
 _TEMP_VARS = ("TEMP", "TMP", "TMPDIR")
@@ -29,6 +30,8 @@ ORACLE_CONNECTIONS = {
     "DWH": {"dsn": "dwh-host/DWHPDB", "user": "report", "password": "dwh-secret-pw"},
     "CRM": {"dsn": "crm-host/CRMPDB", "user": "report", "password": "crm-secret-pw"},
 }
+
+GB = 1024**3
 
 LOCAL_ADMIN = "admin"
 INITIAL_PASSWORD = "initial-pass-123"
@@ -101,6 +104,8 @@ class InlineJobRunner:
     def __init__(self, rows: int = 3, columns: int = 4) -> None:
         self.source = FakeDataSource(rows=rows, columns=columns)
         self.pending: list[ExportRequest] = []
+        self.cancelled: list[int] = []
+        self.stopped_with_grace: float | None = None
         self._on_event = None
 
     def start(self, on_event) -> None:
@@ -109,10 +114,23 @@ class InlineJobRunner:
     def submit(self, request: ExportRequest) -> None:
         self.pending.append(request)
 
-    def stop(self) -> None:
-        pass
+    def cancel(self, job_id: int) -> bool:
+        """A queued Job is dropped at once; for a running one the test plays the Worker's end."""
+        for request in self.pending:
+            if request.job_id == job_id:
+                self.pending.remove(request)
+                self.emit(WorkerFailed(job_id, JobStatus.CANCELLED, "Cancelled", "Cancelled before it started."))
+                return True
+        self.cancelled.append(job_id)
+        return True
+
+    def stop(self, grace_seconds: float = 0) -> None:
+        self.stopped_with_grace = grace_seconds
 
     def emit(self, event) -> None:
+        if isinstance(event, WorkerStarted):
+            # Started by the test: no longer queued.
+            self.pending = [request for request in self.pending if request.job_id != event.job_id]
         self._on_event(event)
 
     def run_all(self) -> None:
@@ -128,8 +146,16 @@ def job_runner():
 
 
 @pytest.fixture
-def container(settings, clock, directory, job_runner):
-    return build_container(settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER, job_runner=job_runner)
+def monitor():
+    """A server with 16 GB of RAM, 8 GB of it available."""
+    return FakeSystemMonitor(total=16 * GB, available=8 * GB)
+
+
+@pytest.fixture
+def container(settings, clock, directory, job_runner, monitor):
+    return build_container(
+        settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER, job_runner=job_runner, monitor=monitor
+    )
 
 
 @pytest.fixture

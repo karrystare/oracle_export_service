@@ -11,6 +11,7 @@ from export_service.domain.audit import AuditAction
 from export_service.ports.accounts import AccountRepository
 from export_service.ports.audit import AuditLog
 from export_service.ports.clock import Clock
+from export_service.ports.jobs import QueuedExportCanceller
 
 
 class AccessChangeRefused(ValueError):
@@ -18,10 +19,17 @@ class AccessChangeRefused(ValueError):
 
 
 class AccessAdminService:
-    def __init__(self, accounts: AccountRepository, audit: AuditLog, clock: Clock) -> None:
+    def __init__(
+        self,
+        accounts: AccountRepository,
+        audit: AuditLog,
+        clock: Clock,
+        queued_exports: QueuedExportCanceller | None = None,
+    ) -> None:
         self._accounts = accounts
         self._audit = audit
         self._clock = clock
+        self._queued_exports = queued_exports
 
     def accounts_with_status(self, status: AccountStatus) -> list[Account]:
         return self._accounts.with_status(status)
@@ -65,6 +73,9 @@ class AccessAdminService:
             # The Role is kept, so re-enabling gives the same access back.
             new_access=lambda account: (AccountStatus.DISABLED, account.role),
         )
+        # Its queued Exports won't run; one already running is left to finish.
+        if self._queued_exports is not None:
+            self._queued_exports.cancel_queued_exports(account_id, by=actor, reason="the account was disabled")
 
     def re_enable(self, actor: Account, account_id: int) -> None:
         self._change(

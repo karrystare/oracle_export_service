@@ -18,6 +18,28 @@ Each Definition names a Template (.xlsx), a Target Sheet and a Start Cell such a
 - **Cleaning.** Values Excel can't hold are fixed and counted on the job page: timezone-aware times become UTC without the timezone, illegal control characters are removed, and text is cut to Excel's 32,767-character limit. The JSON Output keeps the original values.
 - **Text stays text.** A value like `=1+1` or `#N/A` is written as text, never as a formula or an error.
 
+## Memory and how a Job can fail
+
+Each Job runs in its own Worker process, so a Job that runs out of memory takes down only its Worker, never the service.
+
+- **Memory Cap.** By default each Worker may use the server's RAM minus `MEMORY_RESERVE` (4 GiB). Windows enforces it (a Job Object), and a watchdog reading the Worker's memory every `WATCHDOG_INTERVAL` stops it too. The job page shows memory now, the peak so far and the cap.
+- **Peak Memory** is the higher of the watchdog's highest reading and the Worker's own peak at exit. A sample goes in `job_events` about once a second, with the stage and rows done.
+- **Failures** are recorded with the reason, the stage reached and the rows done: `failed_oom` (over the cap, or a `MemoryError`), `failed_killed` (the Worker died without saying why, most likely out of memory), `failed_timeout` (longer than `JOB_MAX_SECONDS`).
+- **Admission.** A queued Job waits while the server has less than `MIN_HOST_FREE_MEMORY` available.
+- **Cancel, restart, shutdown.** An Admin can cancel a queued or running Job. Jobs left unfinished by a crash become `failed_restart` on the next start. On shutdown, running Jobs get `SHUTDOWN_GRACE_SECONDS` before they're stopped (`failed_shutdown`). Disabling an Account cancels its queued Exports.
+
+### Demo mode
+
+With `DATA_SOURCE=fake` the service makes up `FAKE_ROWS` × `FAKE_COLUMNS` rows instead of querying Oracle. Lines in a Definition's SQL make a run misbehave on purpose, to show each failure without a real database:
+
+```sql
+select 1 from dual
+-- fake: hold 800MB      keep that much memory for the rest of the run
+-- fake: sleep 30        wait that many seconds
+-- fake: memory_error    raise MemoryError
+-- fake: exit 3          end the Worker at once with that exit code
+```
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.

@@ -17,6 +17,7 @@ class AuditAction(StrEnum):
     DEFINITION_CREATED = "definition_created"
     DEFINITION_UPDATED = "definition_updated"
     DEFINITION_DELETED = "definition_deleted"
+    JOB_CANCELLED = "job_cancelled"
 
 
 @dataclass(frozen=True)

@@ -3,17 +3,21 @@
 import json
 import os
 import threading
+import time
 
 import pytest
 
 from conftest import make_template
 from export_service.adapters.runtime.process_runner import ProcessJobRunner
-from export_service.domain.jobs import DefinitionSnapshot, ExportRequest, JobStatus, OutputKind
-from export_service.ports.jobs import OutputBuilt, WorkerFailed, WorkerFinished, WorkerStarted
+from export_service.adapters.runtime.system_monitor import PsutilSystemMonitor
+from export_service.domain.jobs import DefinitionSnapshot, ExportRequest, JobStage, JobStatus, OutputKind
+from export_service.ports.jobs import MemorySampled, OutputBuilt, StageReached, WorkerFailed, WorkerFinished, WorkerStarted
+from export_service.ports.system import ProcessMemory
 from export_service.worker.config import WorkerConfig
 from export_service.worker.main import run_in_child
 
 WAIT_SECONDS = 60
+MB = 1024 * 1024
 
 
 def snapshot(**changes) -> DefinitionSnapshot:
@@ -54,15 +58,38 @@ class Events:
 def make_runner():
     runners = []
 
-    def make(max_workers=2, rows=5):
+    def make(max_workers=2, rows=5, monitor=None, job_objects=True, job_max_seconds=600, min_free_memory=0):
         config = WorkerConfig(data_source="fake", fake_rows=rows, fake_columns=4)
-        runner = ProcessJobRunner(target=run_in_child, config_for=lambda connection: config, max_workers=max_workers)
+        runner = ProcessJobRunner(
+            target=run_in_child,
+            config_for=lambda connection: config,
+            max_workers=max_workers,
+            monitor=monitor or PsutilSystemMonitor(),
+            watchdog_interval=0.1,
+            job_max_seconds=job_max_seconds,
+            min_free_memory=min_free_memory,
+            job_objects=job_objects,
+        )
         runners.append(runner)
         return runner
 
     yield make
     for runner in runners:
         runner.stop()
+
+
+def fake_job(job_id, *hints, cap=None):
+    """A JSON-only Job whose fake rows come after the given hints, like "hold 800MB" or "sleep 30"."""
+    sql = "select * from sales\n" + "\n".join(f"-- fake: {hint}" for hint in hints)
+    return ExportRequest(job_id, snapshot(sql_text=sql, output_xlsx=False), {}, None, memory_cap_bytes=cap)
+
+
+def started(events, job_id):
+    return [event for event in events.of(WorkerStarted, job_id)]
+
+
+def fetching(events, job_id):
+    return [event for event in events.of(StageReached, job_id) if event.stage == JobStage.FETCHING]
 
 
 def test_a_job_runs_in_a_fresh_child_process_and_sends_its_outputs_back(make_runner):
@@ -75,7 +102,7 @@ def test_a_job_runs_in_a_fresh_child_process_and_sends_its_outputs_back(make_run
 
     [started] = events.of(WorkerStarted)
     assert started.pid != os.getpid()
-    assert events.items[-1] == WorkerFinished(1)
+    assert isinstance(events.items[-1], WorkerFinished)
     built = {event.kind: event for event in events.of(OutputBuilt)}
     assert built[OutputKind.XLSX].data[:2] == b"PK"
     assert len(json.loads(built[OutputKind.JSON].data)) == 5
@@ -107,3 +134,152 @@ def test_an_error_in_the_worker_comes_back_as_a_failed_job(make_runner):
 
     [failed] = events.of(WorkerFailed)
     assert (failed.status, failed.error_type) == (JobStatus.FAILED_ERROR, "KeyError")
+
+
+def test_the_watchdog_kills_a_worker_over_its_memory_cap(make_runner):
+    events = Events()
+    runner = make_runner(job_objects=False)
+    runner.start(events)
+
+    runner.submit(fake_job(1, "hold 800MB", "sleep 60", cap=400 * MB))
+    events.wait_for(1)
+
+    [failed] = events.of(WorkerFailed)
+    assert (failed.status, failed.error_type) == (JobStatus.FAILED_OOM, "MemoryCapExceeded")
+    assert "400.0 MB" in failed.message
+    assert max(sample.private_bytes for sample in events.of(MemorySampled, 1)) > 400 * MB
+
+
+def test_the_job_object_stops_a_worker_at_its_cap_with_a_memory_error(make_runner):
+    events = Events()
+    runner = make_runner(job_objects=True)
+    runner.start(events)
+
+    runner.submit(fake_job(1, "hold 1500MB", "sleep 60", cap=500 * MB))
+    events.wait_for(1)
+
+    [failed] = events.of(WorkerFailed)
+    assert (failed.status, failed.error_type) == (JobStatus.FAILED_OOM, "MemoryError")
+
+
+def test_a_memory_error_in_the_worker_fails_the_job_as_out_of_memory(make_runner):
+    events = Events()
+    runner = make_runner()
+    runner.start(events)
+
+    runner.submit(fake_job(1, "memory_error"))
+    events.wait_for(1)
+
+    [failed] = events.of(WorkerFailed)
+    assert (failed.status, failed.error_type) == (JobStatus.FAILED_OOM, "MemoryError")
+
+
+def test_a_worker_that_dies_without_reporting_is_failed_killed(make_runner):
+    events = Events()
+    runner = make_runner()
+    runner.start(events)
+
+    runner.submit(fake_job(1, "exit 3"))
+    events.wait_for(1)
+
+    [failed] = events.of(WorkerFailed)
+    assert failed.status == JobStatus.FAILED_KILLED
+    assert "ended unexpectedly" in failed.message and "exit code 3" in failed.message
+
+
+def test_a_job_that_runs_too_long_is_killed(make_runner):
+    events = Events()
+    runner = make_runner(job_max_seconds=1)
+    runner.start(events)
+
+    runner.submit(fake_job(1, "sleep 60"))
+    events.wait_for(1)
+
+    [failed] = events.of(WorkerFailed)
+    assert failed.status == JobStatus.FAILED_TIMEOUT
+
+
+def test_cancelling_drops_a_queued_job_and_kills_a_running_one(make_runner):
+    events = Events()
+    runner = make_runner(max_workers=1)
+    runner.start(events)
+    runner.submit(fake_job(1, "sleep 60"))
+    runner.submit(fake_job(2))
+    wait_until(lambda: started(events, 1))
+
+    assert runner.cancel(2)
+    assert runner.cancel(1)
+    events.wait_for(1, 2)
+
+    assert {event.job_id: event.status for event in events.of(WorkerFailed)} == {
+        1: JobStatus.CANCELLED,
+        2: JobStatus.CANCELLED,
+    }
+    assert not started(events, 2), "a cancelled queued Job never starts"
+    assert not runner.cancel(1), "an ended Job can't be cancelled again"
+
+
+class LowMemoryMonitor(PsutilSystemMonitor):
+    def __init__(self):
+        self.available = 100 * MB
+
+    def available_memory(self):
+        return self.available
+
+
+def test_a_job_waits_while_the_server_is_short_of_free_memory(make_runner):
+    events = Events()
+    monitor = LowMemoryMonitor()
+    runner = make_runner(monitor=monitor, min_free_memory=1024 * MB)
+    runner.start(events)
+
+    runner.submit(fake_job(1))
+    time.sleep(1.5)
+    assert not events.items, "still queued"
+
+    monitor.available = 8 * 1024 * MB
+    events.wait_for(1)
+    assert isinstance(events.items[-1], WorkerFinished)
+
+
+def test_shutdown_lets_running_jobs_finish_within_the_grace_then_fails_the_rest(make_runner):
+    events = Events()
+    runner = make_runner(max_workers=2)
+    runner.start(events)
+    runner.submit(fake_job(1, "sleep 2"))
+    runner.submit(fake_job(2, "sleep 60"))
+    runner.submit(fake_job(3))
+    # Both Workers are past their start-up and into the fetch.
+    wait_until(lambda: fetching(events, 1) and fetching(events, 2))
+
+    runner.stop(grace_seconds=10)
+
+    outcomes = {e.job_id: e for e in events.items if isinstance(e, WorkerFinished | WorkerFailed)}
+    assert isinstance(outcomes[1], WorkerFinished)
+    assert outcomes[2].status == JobStatus.FAILED_SHUTDOWN
+    assert outcomes[3].status == JobStatus.FAILED_SHUTDOWN
+    assert not started(events, 3)
+
+
+def test_a_worker_reports_the_server_memory_at_start_and_its_own_peak(make_runner):
+    events = Events()
+    runner = make_runner()
+    runner.start(events)
+
+    runner.submit(fake_job(1, "hold 200MB", "sleep 1"))
+    events.wait_for(1)
+
+    [start] = events.of(WorkerStarted)
+    assert start.host_total_mem > start.host_avail_mem > 0
+    [finished] = events.of(WorkerFinished)
+    assert finished.peak_bytes > 200 * MB
+    # The Worker's own footprint stays small, so Peak Memory is mostly the export itself.
+    assert finished.peak_bytes < 200 * MB + 300 * MB
+    assert events.of(MemorySampled, 1)
+
+
+def wait_until(condition, seconds=WAIT_SECONDS):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)

@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from export_service.domain.jobs import ExportRequest, Job, JobKind, JobStage, JobStatus, OutputKind
+from export_service.domain.accounts import Account
+from export_service.domain.jobs import ExportRequest, Job, JobEvent, JobKind, JobStage, JobStatus, OutputKind
 
 
 # Events the runner reports from a Worker, in the main process.
@@ -14,6 +15,16 @@ class WorkerStarted:
     job_id: int
     pid: int
     running_jobs: int
+    host_total_mem: int | None = None
+    host_avail_mem: int | None = None
+
+
+@dataclass(frozen=True)
+class MemorySampled:
+    """The watchdog's reading of a Worker's private memory."""
+
+    job_id: int
+    private_bytes: int
 
 
 @dataclass(frozen=True)
@@ -46,6 +57,8 @@ class OutputBuilt:
 @dataclass(frozen=True)
 class WorkerFinished:
     job_id: int
+    # The Worker's own peak commit reading, taken just before it reports.
+    peak_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -54,9 +67,10 @@ class WorkerFailed:
     status: JobStatus
     error_type: str
     message: str
+    peak_bytes: int | None = None
 
 
-WorkerEvent = WorkerStarted | StageReached | RowsFetched | OutputBuilt | WorkerFinished | WorkerFailed
+WorkerEvent = WorkerStarted | MemorySampled | StageReached | RowsFetched | OutputBuilt | WorkerFinished | WorkerFailed
 
 
 class JobRunner(Protocol):
@@ -66,7 +80,15 @@ class JobRunner(Protocol):
 
     def submit(self, request: ExportRequest) -> None: ...
 
-    def stop(self) -> None: ...
+    def cancel(self, job_id: int) -> bool:
+        """Drop a queued Job or kill a running one; a WorkerFailed(cancelled) event follows.
+        False if the runner doesn't know the Job (it has already ended)."""
+        ...
+
+    def stop(self, grace_seconds: float = 0) -> None:
+        """Start nothing new, give running Jobs grace_seconds to end, then kill them.
+        Every Job not finished gets a WorkerFailed(failed_shutdown) event."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -78,6 +100,7 @@ class NewJob:
     requested_by: int | None
     queued_at: datetime
     row_limit: int | None = None
+    memory_cap_bytes: int | None = None
 
 
 class JobRepository(Protocol):
@@ -101,6 +124,22 @@ class JobRepository(Protocol):
 
     def update(self, job_id: int, **fields) -> None:
         """Set columns of the jobs table; datetimes and dicts are converted."""
+        ...
+
+    def unfinished(self) -> list[Job]:
+        """Jobs still queued or running."""
+        ...
+
+    def add_event(self, event: JobEvent) -> None: ...
+
+    def events(self, job_id: int) -> list[JobEvent]:
+        """Oldest first."""
+        ...
+
+
+class QueuedExportCanceller(Protocol):
+    def cancel_queued_exports(self, account_id: int, by: Account, reason: str) -> int:
+        """Cancel the Account's queued Exports; returns how many."""
         ...
 
 

@@ -7,6 +7,7 @@ from datetime import timedelta
 from io import BytesIO
 
 import openpyxl
+import psutil
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,7 +18,14 @@ from export_service.domain.definitions import DefinitionDraft, TemplateFile
 from export_service.domain.jobs import JobStage
 from export_service.main import create_app
 from export_service.domain.jobs import JobStatus, OutputKind
-from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerFailed, WorkerStarted
+from export_service.ports.jobs import (
+    MemorySampled,
+    OutputBuilt,
+    RowsFetched,
+    StageReached,
+    WorkerFailed,
+    WorkerStarted,
+)
 
 
 def draft(**changes) -> DefinitionDraft:
@@ -280,3 +288,80 @@ def test_the_job_page_says_what_was_cleaned_for_excel(client, container, user, d
     assert "2 values converted to UTC" in page
     assert "1 value had illegal characters removed" in page
     assert "1 value cut to 32,767 characters" in page
+
+
+def test_an_admin_cancels_a_running_job_from_its_page(client, container, admin, user, definition, job_runner):
+    act_as(client, container, user)
+    job_id = job_id_from(run(client, definition))
+    job_runner.emit(WorkerStarted(job_id, pid=1, running_jobs=1))
+    assert "/cancel" not in client.get(f"/jobs/{job_id}").text
+    assert client.post(f"/jobs/{job_id}/cancel", follow_redirects=False).status_code == 403
+
+    act_as(client, container, admin)
+    assert f'action="/jobs/{job_id}/cancel"' in client.get(f"/jobs/{job_id}").text
+    response = client.post(f"/jobs/{job_id}/cancel", follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (303, f"/jobs/{job_id}")
+    job_runner.emit(WorkerFailed(job_id, JobStatus.CANCELLED, "Cancelled", "Cancelled."))
+
+    page = text(client.get(f"/jobs/{job_id}"))
+    assert "Cancelled by Ana." in page
+    assert "/cancel" not in page
+    assert client.post(f"/jobs/{job_id}/cancel", follow_redirects=False).status_code == 409
+
+
+def test_the_job_page_shows_memory_now_peak_and_the_cap(client, container, user, definition, job_runner):
+    act_as(client, container, user)
+    job_id = job_id_from(run(client, definition))
+    job_runner.emit(WorkerStarted(job_id, pid=1, running_jobs=1))
+    job_runner.emit(MemorySampled(job_id, 900 * 1024**2))
+    job_runner.emit(MemorySampled(job_id, 600 * 1024**2))
+
+    progress = text(client.get(f"/jobs/{job_id}/progress"))
+    assert "600.0 MB now" in progress
+    assert "peak 900.0 MB" in progress
+    assert "cap 12.0 GB" in progress  # conftest's 16 GB server, less the 4 GB reserve
+
+    job_runner.emit(WorkerFailed(job_id, JobStatus.FAILED_OOM, "MemoryCapExceeded", "Used 12.1 GB, over the memory cap of 12.0 GB."))
+    progress = text(client.get(f"/jobs/{job_id}/progress"))
+    assert "now" not in progress.split("Memory", 1)[1].split("</dd>", 1)[0]
+    assert "peak 900.0 MB" in progress
+
+
+def test_no_new_runs_while_the_service_shuts_down(client, container, user, definition):
+    act_as(client, container, user)
+    container.jobs.stop()
+
+    response = run(client, definition)
+    assert response.status_code == 503
+    assert "shutting down" in text(response)
+
+
+def test_the_service_keeps_answering_while_and_after_a_worker_runs_out_of_memory(var_dir, clock):
+    total = psutil.virtual_memory().total
+    # A Memory Cap of 300 MB, whatever this machine's RAM.
+    settings = make_settings(var_dir, data_source="fake", fake_rows=25, fake_columns=5,
+                             memory_reserve=total - 300 * 1024**2)
+    container = build_container(settings, clock=clock, hasher=CHEAP_HASHER)
+    with TestClient(create_app(settings, container)) as client:
+        admin = add_ldap_account(container, clock, Role.ADMIN, username="ana")
+        greedy = container.definitions.create(
+            admin, draft(name="Greedy", sql_text="select 1 from dual\n-- fake: sleep 1\n-- fake: hold 1000MB"))
+        modest = container.definitions.create(admin, draft(name="Modest", sql_text="select 1 from dual"))
+        act_as(client, container, admin)
+
+        greedy_job = job_id_from(run(client, greedy))
+        deadline = time.monotonic() + 60
+        while container.jobs.get(admin, greedy_job).status.value in ("queued", "running"):
+            assert client.get("/jobs").status_code == 200
+            assert time.monotonic() < deadline
+            time.sleep(0.2)
+
+        failed = container.jobs.get(admin, greedy_job)
+        assert failed.status is JobStatus.FAILED_OOM
+        assert "Failed: out of memory" in text(client.get(f"/jobs/{greedy_job}"))
+
+        modest_job = job_id_from(run(client, modest))
+        while container.jobs.get(admin, modest_job).status.value in ("queued", "running"):
+            assert time.monotonic() < deadline
+            time.sleep(0.2)
+        assert container.jobs.get(admin, modest_job).status is JobStatus.SUCCEEDED

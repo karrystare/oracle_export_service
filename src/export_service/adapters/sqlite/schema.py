@@ -113,4 +113,21 @@ MIGRATIONS: list[Migration] = [
         CREATE INDEX jobs_status ON jobs (status);
         """,
     ),
+    Migration(
+        5,
+        """
+        -- Each Job's progress and memory timeline, sampled about once a second.
+        CREATE TABLE job_events (
+            id        INTEGER PRIMARY KEY,
+            job_id    INTEGER NOT NULL REFERENCES jobs (id),
+            ts        TEXT    NOT NULL,
+            stage     TEXT,
+            message   TEXT,
+            rss_bytes INTEGER,
+            rows_done INTEGER
+        );
+        CREATE INDEX job_events_job ON job_events (job_id, ts);
+        CREATE INDEX job_events_ts ON job_events (ts);
+        """,
+    ),
 ]
