@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done except the commit
+**Status:** done
 
 **Project setup**
-- [ ] The project is managed with uv and pinned to Python 3.12 (in `.python-version` and `pyproject.toml`). The lockfile is committed, and `uv sync` and `uv run pytest` both work.
+- [x] The project is managed with uv and pinned to Python 3.12 (in `.python-version` and `pyproject.toml`). The lockfile is committed, and `uv sync` and `uv run pytest` both work.
 - [x] A git repository is initialised. Its ignore file excludes `var\`, `.env`, `dist\` and `.superpowers\`.
 - [x] The package layers match spec §9.1: domain, ports, services, adapters, worker, web, observability, config, container and app factory. Services never import adapters or FastAPI, and a test enforces this.
 
