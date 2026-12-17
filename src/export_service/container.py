@@ -130,6 +130,7 @@ def build_container(
             clock=clock,
             fetch_method="fake" if settings.data_source == "fake" else settings.oracle_fetch_method,
             is_demo=settings.data_source == "fake",
+            narrow_resolution=settings.narrow_resolution,
         ),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),

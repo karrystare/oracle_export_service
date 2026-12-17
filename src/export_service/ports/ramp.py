@@ -22,6 +22,7 @@ class NewRampTest:
     created_by: int
     started_at: datetime
     is_demo: bool
+    template: bytes | None = None  # the Template as it was, when Excel is measured
 
 
 class RampTestRepository(Protocol):
@@ -34,6 +35,10 @@ class RampTestRepository(Protocol):
         ...
 
     def unfinished(self) -> list[RampTest]: ...
+
+    def template(self, ramp_test_id: int) -> bytes | None:
+        """The Template the Ramp Test started with; None when it measures JSON only."""
+        ...
 
     def update(self, ramp_test_id: int, **fields) -> None:
         """Set columns of the ramp_tests table; enums and datetimes are converted."""

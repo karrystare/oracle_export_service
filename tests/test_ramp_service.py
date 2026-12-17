@@ -222,3 +222,89 @@ def test_each_step_waits_for_an_idle_server_then_has_it_to_itself(ramps, admin, 
 
     container.jobs.run_export(user, definition.id, {"period": "2026-01"})
     assert not job_runner.pending[-1].exclusive, "an ordinary Export shares the server"
+
+
+# Narrowing down ------------------------------------------------------------------------------------
+
+def ceiling_at_one_and_a_half_million(ramps, ramp, job_runner):
+    """Plays steps 1M (passes) and 1.5M (out of memory)."""
+    pass_step(job_runner, current_step(ramps, ramp))
+    fail_step(job_runner, current_step(ramps, ramp), JobStatus.FAILED_OOM)
+
+
+def test_narrowing_ticked_at_setup_runs_a_step_halfway_after_the_first_ceiling_failure(ramps, admin, definition,
+                                                                                        job_runner):
+    ramp = start(ramps, admin, definition, steps=[1_000_000, 1_500_000], narrow_down=True)
+
+    ceiling_at_one_and_a_half_million(ramps, ramp, job_runner)
+
+    [request] = job_runner.pending
+    assert (request.row_limit, request.exclusive) == (1_250_000, True)
+    assert current_step(ramps, ramp).ramp_step_no == 3
+    assert ramps.get(ramp.id).status is RampStatus.WAITING_FOR_IDLE
+
+
+def test_narrowing_can_be_started_later_and_keeps_the_original_snapshot(ramps, admin, definition, job_runner,
+                                                                        container, settings, clock, directory,
+                                                                        monitor):
+    original_template = container.definitions.template(definition.id).data
+    ramp = start(ramps, admin, definition, steps=[1_000_000, 1_500_000])
+    ceiling_at_one_and_a_half_million(ramps, ramp, job_runner)
+    assert ramps.get(ramp.id).status is RampStatus.CEILING_FOUND
+    container.definitions.update(admin, definition.id, draft(sql_text="select * from gl_v2",
+                                                              template=TemplateFile("v2.xlsx", make_template("Data"))))
+
+    # A fresh container on the same database, as after a restart: nothing held in memory.
+    later_runner = InlineJobRunner()
+    later = build_container(settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER,
+                            job_runner=later_runner, monitor=monitor)
+    later.jobs.start()
+    later.ramps.narrow_down(admin, ramp.id)
+
+    [request] = later_runner.pending
+    assert request.row_limit == 1_250_000
+    assert request.snapshot.sql_text == "select * from gl where period = :period"
+    assert request.template == original_template
+    narrowed = later.ramps.get(ramp.id)
+    assert (narrowed.status, narrowed.narrow_down, narrowed.finished_at) == (RampStatus.WAITING_FOR_IDLE, True, None)
+    [entry] = [e for e in later.audit.recent() if e.action is AuditAction.RAMP_TEST_NARROWED]
+    assert (entry.actor_account_id, entry.target_id) == (admin.id, ramp.id)
+
+
+def test_narrowing_later_is_refused_when_it_makes_no_sense(ramps, admin, user, definition, job_runner):
+    exhausted = start(ramps, admin, definition, steps=[10])
+    pass_step(job_runner, current_step(ramps, exhausted), rows=3)
+    with pytest.raises(RampRefused, match="only after a Ceiling Failure"):
+        ramps.narrow_down(admin, exhausted.id)
+
+    ramp = start(ramps, admin, definition, steps=[1_000_000, 1_500_000])
+    ceiling_at_one_and_a_half_million(ramps, ramp, job_runner)
+    with pytest.raises(RampRefused, match="Only Admins"):
+        ramps.narrow_down(user, ramp.id)
+
+    close = start(ramps, admin, definition, steps=[1_000_000, 1_040_000])
+    ceiling = current_step(ramps, close)
+    pass_step(job_runner, ceiling)
+    fail_step(job_runner, current_step(ramps, close), JobStatus.FAILED_OOM)
+    with pytest.raises(RampRefused, match="already within 50,000 rows"):
+        ramps.narrow_down(admin, close.id)
+
+    ramps.narrow_down(admin, ramp.id)
+    with pytest.raises(RampRefused, match=f"Ramp Test {ramp.id} is still running"):
+        ramps.narrow_down(admin, close.id)  # checked before anything else about the test
+    fail_step(job_runner, current_step(ramps, ramp), JobStatus.FAILED_ERROR)
+    fail_step(job_runner, current_step(ramps, ramp), JobStatus.FAILED_ERROR)
+    with pytest.raises(RampRefused, match="already narrowed down"):
+        ramps.narrow_down(admin, ramp.id)
+
+
+def test_a_restart_while_narrowing_keeps_the_ceiling_already_found(ramps, admin, definition, job_runner, container):
+    ramp = start(ramps, admin, definition, steps=[1_000_000, 1_500_000], narrow_down=True)
+    ceiling_at_one_and_a_half_million(ramps, ramp, job_runner)
+
+    container.jobs.recover_after_restart()
+    ramps.recover_after_restart()
+
+    done = ramps.get(ramp.id)
+    assert (done.status, done.last_pass_rows, done.first_fail_rows) == (RampStatus.CEILING_FOUND, 1_000_000, 1_500_000)
+    assert done.outcome_text.endswith("Narrowing incomplete: the service restarted.")

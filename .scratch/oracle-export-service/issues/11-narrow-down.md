@@ -4,17 +4,17 @@
 
 **Blocked by:** 09 (Ramp Test core)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Starting it**
-- [ ] "Narrow down" can be ticked at setup.
-- [ ] It can also be started later from the result page of a `ceiling_found` Ramp Test. It then continues the same Ramp Test with the same Snapshot.
+- [x] "Narrow down" can be ticked at setup.
+- [x] It can also be started later from the result page of a `ceiling_found` Ramp Test. It then continues the same Ramp Test with the same Snapshot.
 
 **How it narrows**
-- [ ] It runs a step at the midpoint between the last pass and the first failure, moves the matching end of the range, and repeats until the gap is under `NARROW_RESOLUTION` (default 50,000 rows).
-- [ ] Narrowing steps follow the same rules as other steps: the stop rules, the retry rule and exclusivity.
-- [ ] If a failure that isn't a Ceiling Failure happens while narrowing, narrowing stops but the range already found is kept. The result page notes that narrowing was incomplete.
+- [x] It runs a step at the midpoint between the last pass and the first failure, moves the matching end of the range, and repeats until the gap is under `NARROW_RESOLUTION` (default 50,000 rows).
+- [x] Narrowing steps follow the same rules as other steps: the stop rules, the retry rule and exclusivity.
+- [x] If a failure that isn't a Ceiling Failure happens while narrowing, narrowing stops but the range already found is kept. The result page notes that narrowing was incomplete.
 
 **Result page**
-- [ ] The headline and chart update to show the narrowed range.
-- [ ] Narrowing steps are labelled as such in the step table.
+- [x] The headline and chart update to show the narrowed range.
+- [x] Narrowing steps are labelled as such in the step table.

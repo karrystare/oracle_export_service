@@ -158,4 +158,14 @@ MIGRATIONS: list[Migration] = [
         CREATE INDEX jobs_ramp_test ON jobs (ramp_test_id, id);
         """,
     ),
+    Migration(
+        7,
+        """
+        -- The Template each Ramp Test started with: part of its Snapshot, kept to narrow it down later.
+        CREATE TABLE ramp_test_templates (
+            ramp_test_id INTEGER PRIMARY KEY REFERENCES ramp_tests (id),
+            data         BLOB    NOT NULL
+        );
+        """,
+    ),
 ]

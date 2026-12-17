@@ -14,6 +14,7 @@ from export_service.domain.ramp import (
     Wait,
     next_move,
     parse_row_counts,
+    settle,
 )
 
 GB = 1024**3
@@ -132,3 +133,142 @@ def test_every_step_passing_means_no_ceiling_within_the_steps():
 
     assert move == Finish(RampStatus.NO_CEILING, last_pass_rows=500_000, first_fail_rows=None,
                           outcome_text="Can export at least 500,000 rows. Every step passed; ceiling not reached.")
+
+
+# Narrowing down ------------------------------------------------------------------------------------
+
+WIDE = [1_000_000, 1_500_000]
+
+
+def play(steps, ceiling, narrow_down=True, resolution=50_000, fail=None):
+    """Run a Ramp Test against a server that exports up to `ceiling` rows and runs out of memory above it.
+
+    fail(step_no, attempt) may return a status to fail that try with instead. Returns (Finish, jobs).
+    """
+    jobs = []
+    for _ in range(50):
+        move = next_move(steps, jobs, narrow_down, resolution)
+        if isinstance(move, Finish):
+            return move, jobs
+        assert isinstance(move, RunStep), move
+        tries = sum(1 for job in jobs if job.ramp_step_no == move.step_no)
+        status = (fail(move.step_no, tries + 1) if fail else None) or (
+            JobStatus.SUCCEEDED if move.rows <= ceiling else JobStatus.FAILED_OOM)
+        jobs.append(attempt(move, status, job_id=len(jobs) + 1))
+    raise AssertionError("the Ramp Test never ended")
+
+
+def attempt(move, status, job_id, rows=None, **fields):
+    return Job(
+        id=job_id, kind=JobKind.RAMP_STEP, definition_id=1, snapshot=SNAPSHOT, params={}, requested_by=1,
+        status=status, stage=JobStage.READY, queued_at=datetime(2026, 1, 1, tzinfo=UTC), row_limit=move.rows,
+        ramp_step_no=move.step_no, memory_cap_bytes=24 * GB, retry_of_job_id=move.retry_of_job_id,
+        rows=(move.rows if rows is None else rows) if status is JobStatus.SUCCEEDED else None,
+        error_message=fields.pop("error_message", "ORA-00942: table or view does not exist"), **fields,
+    )
+
+
+def test_narrowing_halves_the_range_until_it_is_under_the_resolution():
+    finish, jobs = play(WIDE, ceiling=1_170_000)
+
+    assert [job.row_limit for job in jobs] == [1_000_000, 1_500_000, 1_250_000, 1_125_000, 1_187_500, 1_156_250]
+    assert [job.ramp_step_no for job in jobs] == [1, 2, 3, 4, 5, 6]
+    assert finish == Finish(RampStatus.CEILING_FOUND, 1_156_250, 1_187_500,
+                            "Can export up to 1,156,250 rows. Fails by 1,187,500 (out of memory at 24.0 GB).")
+
+
+def test_without_narrowing_the_test_stops_at_the_first_ceiling_failure():
+    finish, jobs = play(WIDE, ceiling=1_170_000, narrow_down=False)
+
+    assert [job.row_limit for job in jobs] == [1_000_000, 1_500_000]
+    assert (finish.last_pass_rows, finish.first_fail_rows) == (1_000_000, 1_500_000)
+
+
+def test_a_range_already_under_the_resolution_needs_no_narrowing():
+    finish, jobs = play([1_000_000, 1_040_000], ceiling=1_020_000)
+
+    assert len(jobs) == 2
+    assert (finish.last_pass_rows, finish.first_fail_rows) == (1_000_000, 1_040_000)
+
+
+def test_narrowing_from_a_first_step_that_failed_starts_at_zero_rows():
+    finish, jobs = play([100_000], ceiling=60_000)
+
+    assert [job.row_limit for job in jobs] == [100_000, 50_000, 75_000]
+    assert finish.outcome_text == "Can export up to 50,000 rows. Fails by 75,000 (out of memory at 24.0 GB)."
+
+
+def test_a_narrowing_step_that_fails_otherwise_is_retried_once():
+    def first_try_of_step_3_errors(step_no, attempt_no):
+        return JobStatus.FAILED_ERROR if (step_no, attempt_no) == (3, 1) else None
+
+    finish, jobs = play(WIDE, ceiling=1_170_000, fail=first_try_of_step_3_errors)
+
+    assert [(job.ramp_step_no, job.row_limit, job.retry_of_job_id) for job in jobs[2:4]] == [
+        (3, 1_250_000, None), (3, 1_250_000, 3)]
+    assert (finish.last_pass_rows, finish.first_fail_rows) == (1_156_250, 1_187_500)
+
+
+def test_narrowing_that_fails_twice_otherwise_stops_but_keeps_the_range_found():
+    def step_4_always_errors(step_no, attempt_no):
+        return JobStatus.FAILED_ERROR if step_no == 4 else None
+
+    finish, jobs = play(WIDE, ceiling=1_170_000, fail=step_4_always_errors)
+
+    assert finish.status is RampStatus.CEILING_FOUND
+    assert (finish.last_pass_rows, finish.first_fail_rows) == (1_000_000, 1_250_000)
+    assert finish.outcome_text == (
+        "Can export up to 1,000,000 rows. Fails by 1,250,000 (out of memory at 24.0 GB). Narrowing incomplete: "
+        "step 4 (1,125,000 rows) failed twice, last with: ORA-00942: table or view does not exist")
+
+
+def test_cancelling_while_narrowing_keeps_the_range_found():
+    jobs = [attempt(RunStep(1, 1_000_000), JobStatus.SUCCEEDED, 1),
+            attempt(RunStep(2, 1_500_000), JobStatus.FAILED_OOM, 2),
+            attempt(RunStep(3, 1_250_000), JobStatus.CANCELLED, 3, error_message="Cancelled by Ana.")]
+
+    finish = next_move(WIDE, jobs, narrow_down=True)
+
+    assert finish == Finish(RampStatus.CEILING_FOUND, 1_000_000, 1_500_000,
+                            "Can export up to 1,000,000 rows. Fails by 1,500,000 (out of memory at 24.0 GB). "
+                            "Narrowing incomplete: Cancelled by Ana.")
+
+
+def test_a_narrowing_step_still_running_is_waited_for():
+    jobs = [attempt(RunStep(1, 1_000_000), JobStatus.SUCCEEDED, 1),
+            attempt(RunStep(2, 1_500_000), JobStatus.FAILED_OOM, 2),
+            attempt(RunStep(3, 1_250_000), JobStatus.RUNNING, 3)]
+
+    assert next_move(WIDE, jobs, narrow_down=True) == Wait()
+
+
+def test_narrowing_only_follows_a_ceiling_failure():
+    finish, _ = play([100_000, 200_000], ceiling=10**9)
+    assert finish.status is RampStatus.NO_CEILING
+
+
+def test_stopping_mid_narrowing_keeps_the_range_and_stopping_before_a_ceiling_claims_nothing():
+    narrowing = [attempt(RunStep(1, 1_000_000), JobStatus.SUCCEEDED, 1),
+                 attempt(RunStep(2, 1_500_000), JobStatus.FAILED_OOM, 2),
+                 attempt(RunStep(3, 1_250_000), JobStatus.FAILED_RESTART, 3)]
+
+    assert settle(WIDE, narrowing, "the service restarted", narrow_down=True) == Finish(
+        RampStatus.CEILING_FOUND, 1_000_000, 1_500_000,
+        "Can export up to 1,000,000 rows. Fails by 1,500,000 (out of memory at 24.0 GB). "
+        "Narrowing incomplete: the service restarted.")
+    assert settle(WIDE, narrowing[:1], "the service restarted", narrow_down=True) is None
+
+
+def test_the_headline_says_what_ran_out_at_the_narrowed_failure():
+    oracle_cut = ("Oracle cut the session after 12.0 min of fetching "
+                  "(ORA-02396: exceeded maximum idle time, please connect again).")
+    jobs = [attempt(RunStep(1, 1_000_000), JobStatus.SUCCEEDED, 1),
+            attempt(RunStep(2, 1_500_000), JobStatus.FAILED_OOM, 2),
+            attempt(RunStep(3, 1_250_000), JobStatus.FAILED_ORACLE_LIMIT, 3, error_message=oracle_cut),
+            attempt(RunStep(4, 1_125_000), JobStatus.SUCCEEDED, 4),
+            attempt(RunStep(5, 1_187_500), JobStatus.SUCCEEDED, 5),
+            attempt(RunStep(6, 1_218_750), JobStatus.SUCCEEDED, 6)]
+
+    assert next_move(WIDE, jobs, narrow_down=True) == Finish(
+        RampStatus.CEILING_FOUND, 1_218_750, 1_250_000,
+        "Can export up to 1,218,750 rows. Fails by 1,250,000 (Oracle cut the session after 12.0 min of fetching).")

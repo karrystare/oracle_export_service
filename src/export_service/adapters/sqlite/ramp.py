@@ -22,7 +22,7 @@ _SELECT = """
 """
 
 # Columns update() may set. Anything else is a programming error, never SQL from outside.
-_UPDATABLE = {"status", "finished_at", "last_pass_rows", "first_fail_rows", "outcome_text", "steps"}
+_UPDATABLE = {"status", "finished_at", "last_pass_rows", "first_fail_rows", "outcome_text", "steps", "narrow_down"}
 
 
 class SqliteRampTestRepository:
@@ -31,16 +31,32 @@ class SqliteRampTestRepository:
 
     def add(self, ramp: NewRampTest) -> RampTest:
         with closing(self._db.connect()) as conn:
-            cursor = conn.execute(
-                "INSERT INTO ramp_tests (definition_id, definition_snapshot, params, steps, memory_cap_bytes, "
-                "narrow_down, fetch_method, status, created_by, started_at, is_demo) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (ramp.definition_id, json.dumps(ramp.snapshot.to_dict()), json.dumps(ramp.params),
-                 json.dumps(ramp.steps), ramp.memory_cap_bytes, int(ramp.narrow_down), ramp.fetch_method,
-                 RampStatus.RUNNING.value, ramp.created_by, ramp.started_at.isoformat(), int(ramp.is_demo)),
-            )
-            ramp_test_id = cursor.lastrowid
+            conn.execute("BEGIN")  # the test and its Template are stored together, or not at all
+            try:
+                cursor = conn.execute(
+                    "INSERT INTO ramp_tests (definition_id, definition_snapshot, params, steps, memory_cap_bytes, "
+                    "narrow_down, fetch_method, status, created_by, started_at, is_demo) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (ramp.definition_id, json.dumps(ramp.snapshot.to_dict()), json.dumps(ramp.params),
+                     json.dumps(ramp.steps), ramp.memory_cap_bytes, int(ramp.narrow_down), ramp.fetch_method,
+                     RampStatus.WAITING_FOR_IDLE.value, ramp.created_by, ramp.started_at.isoformat(),
+                     int(ramp.is_demo)),
+                )
+                ramp_test_id = cursor.lastrowid
+                if ramp.template is not None:
+                    conn.execute("INSERT INTO ramp_test_templates (ramp_test_id, data) VALUES (?, ?)",
+                                 (ramp_test_id, ramp.template))
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
         return self.get(ramp_test_id)
+
+    def template(self, ramp_test_id: int) -> bytes | None:
+        with closing(self._db.connect()) as conn:
+            row = conn.execute("SELECT data FROM ramp_test_templates WHERE ramp_test_id = ?",
+                               (ramp_test_id,)).fetchone()
+        return bytes(row[0]) if row else None
 
     def get(self, ramp_test_id: int) -> RampTest | None:
         found = self._query(f"{_SELECT} WHERE r.id = ?", (ramp_test_id,))

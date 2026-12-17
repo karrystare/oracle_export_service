@@ -26,6 +26,10 @@
     {% if not definition.output_xlsx %}<p class="muted small">This Definition has no Excel Template.</p>{% endif %}
   </fieldset>
 
+  <label class="inline"><input type="checkbox" name="narrow_down"{% if form.narrow_down %} checked{% endif %}> Narrow down</label>
+  <p class="muted small field-hint">After the first failure, run extra steps halfway between the last pass and the
+    first failure, until they are fewer than {{ "{:,}".format(resolution) }} rows apart.</p>
+
   {% if definition.parameters %}
   <fieldset>
     <legend>Parameters</legend>

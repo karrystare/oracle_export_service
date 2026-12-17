@@ -31,6 +31,10 @@ An Admin opens **Ramp test** on a Definition, sets the Parameters, the row count
 - The test stops at the first **Ceiling Failure**: out of memory, the Worker killed, or Oracle cutting the session. The result reads "Can export up to 1,000,000 rows. Fails by 1,500,000 (out of memory at 24.0 GB)". The quoted number is always one that was seen to succeed.
 - Fewer rows than asked means the table ran out: "table exhausted at N rows; ceiling not reached". If every step passes, the test says so and claims no ceiling.
 - Any other failure (an SQL error, a timeout) is retried once. If it fails again, the test is **inconclusive** and claims nothing.
+- **Narrow down** pins the Ceiling closer. Tick it at setup, or press it later on a finished result.
+  - It runs extra steps halfway between the last pass and the first failure, until they are fewer than `NARROW_RESOLUTION` rows apart (default 50,000). For example, 1M passes and 1.5M fails, then 1.25M, 1.125M, 1.1875M and so on.
+  - Narrowing steps follow the same rules and use the same Snapshot and Template, even after a restart.
+  - If narrowing can't finish (a step fails twice, a cancel, a restart), the range found so far stands and the result says "Narrowing incomplete".
 - The result page, which every approved Account can open, has a chart of Peak Memory against rows, a table of every step and what was tested. **Print / save as PDF** gives a clean document. Tests run on made-up data (`DATA_SOURCE=fake`) are marked DEMO DATA, on screen and on paper.
 
 ## Memory and how a Job can fail
