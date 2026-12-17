@@ -116,6 +116,10 @@ class NewJob:
 class JobRepository(Protocol):
     def add(self, job: NewJob) -> Job: ...
 
+    def delete_events_before(self, cutoff: datetime) -> int:
+        """Delete progress samples older than cutoff (the Jobs themselves are kept); return how many."""
+        ...
+
     def get(self, job_id: int) -> Job | None: ...
 
     def find(

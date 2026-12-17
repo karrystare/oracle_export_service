@@ -12,17 +12,15 @@ for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 
 def main() -> None:
     """Start the service with uvicorn, using settings from the environment or `.env`."""
-    from pydantic import ValidationError
-
     from export_service.adapters.runtime.environment import RuntimePaths, force_temp_dir
-    from export_service.config import Settings
+    from export_service.config import SettingsInvalid, load_settings, uvicorn_options
 
     try:
-        settings = Settings()
-    except ValidationError as error:
+        settings = load_settings()
+    except SettingsInvalid as problems:
         raise SystemExit(
-            "Can't start: settings are missing or invalid. Copy .env.example to .env "
-            f"in the app folder and fill it in.\n\n{error}"
+            "Can't start: settings are missing or invalid. Set them in .env in the app folder "
+            f"(copy .env.example to start):\n\n{problems}"
         ) from None
     # Point temp at var\tmp before importing anything that might cache the system temp path.
     paths = RuntimePaths.under(settings.var_dir)
@@ -33,12 +31,4 @@ def main() -> None:
 
     from export_service.main import create_app
 
-    # log_config=None keeps uvicorn from replacing the app's JSON logging, and its own
-    # access log is off because the app already writes one line per request.
-    uvicorn.run(
-        create_app(settings),
-        host=settings.host,
-        port=settings.port,
-        log_config=None,
-        access_log=False,
-    )
+    uvicorn.run(create_app(settings), **uvicorn_options(settings))

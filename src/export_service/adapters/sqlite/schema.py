@@ -200,4 +200,20 @@ MIGRATIONS: list[Migration] = [
         ALTER TABLE jobs ADD COLUMN schedule_edited_by INTEGER REFERENCES accounts (id);
         """,
     ),
+    Migration(
+        9,
+        """
+        -- Request metrics: per-minute totals, so the table stays small (spec §10).
+        CREATE TABLE http_metrics (
+            minute       TEXT    NOT NULL,
+            route        TEXT    NOT NULL,
+            method       TEXT    NOT NULL,
+            status_class TEXT    NOT NULL,
+            count        INTEGER NOT NULL,
+            total_ms     REAL    NOT NULL,
+            max_ms       REAL    NOT NULL,
+            PRIMARY KEY (minute, route, method, status_class)
+        );
+        """,
+    ),
 ]

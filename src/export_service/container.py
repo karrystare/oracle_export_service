@@ -20,6 +20,7 @@ from export_service.adapters.sqlite.accounts import SqliteAccountRepository
 from export_service.adapters.sqlite.audit import SqliteAuditLog
 from export_service.adapters.sqlite.database import Database
 from export_service.adapters.sqlite.definitions import SqliteDefinitionRepository
+from export_service.adapters.sqlite.http_metrics import SqliteHttpMetricsStore
 from export_service.adapters.sqlite.jobs import SqliteJobRepository
 from export_service.adapters.sqlite.ramp import SqliteRampTestRepository
 from export_service.adapters.sqlite.schedules import SqliteLatestOutputRepository, SqliteScheduleRepository
@@ -35,6 +36,8 @@ from export_service.ports.system import SystemMonitor
 from export_service.services.access import AccessAdminService
 from export_service.services.auth import AuthService
 from export_service.services.definitions import DefinitionService
+from export_service.services.housekeeping import Housekeeping
+from export_service.services.http_metrics import HttpMetricsService
 from export_service.services.jobs import JobService
 from export_service.services.latest_outputs import LatestOutputService
 from export_service.services.ramp import RampService
@@ -46,6 +49,10 @@ from export_service.worker.main import run_in_child
 
 if TYPE_CHECKING:
     from export_service.adapters.oracle.data_source import OracleClient
+
+
+# How often request metrics are written out (and the daily cleanup is checked for).
+HOUSEKEEPING_SECONDS = 15
 
 
 @dataclass
@@ -64,6 +71,9 @@ class Container:
     latest_outputs: LatestOutputService
     schedules: ScheduleService
     schedule_poller: Poller
+    http_metrics: HttpMetricsService
+    housekeeping: Housekeeping
+    housekeeping_poller: Poller
     sessions: SessionCookies
     readiness: ReadinessService
 
@@ -115,6 +125,9 @@ def build_container(
     schedules = ScheduleService(SqliteScheduleRepository(database), definition_store, jobs, latest_outputs, audit,
                                 clock, settings.schedule_zone)
     definitions.when_deleted(schedules.on_definition_deleted)
+    http_store = SqliteHttpMetricsStore(database)
+    http_metrics = HttpMetricsService(http_store, clock)
+    housekeeping = Housekeeping(http_metrics, http_store, job_log, clock, settings.metrics_retention_days)
     initial_password = settings.local_admin_initial_password
     return Container(
         settings=settings,
@@ -149,6 +162,9 @@ def build_container(
         latest_outputs=latest_outputs,
         schedules=schedules,
         schedule_poller=Poller(schedules.poll, settings.schedule_poll_seconds, "schedule-poller"),
+        http_metrics=http_metrics,
+        housekeeping=housekeeping,
+        housekeeping_poller=Poller(housekeeping.tick, HOUSEKEEPING_SECONDS, "housekeeping"),
         sessions=SessionCookies(
             secret_key=settings.app_secret_key.get_secret_value(),
             ttl=timedelta(minutes=settings.session_ttl_minutes),

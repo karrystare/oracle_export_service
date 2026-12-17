@@ -11,11 +11,12 @@ from export_service.adapters.runtime.environment import prepare_runtime
 from export_service.config import Settings
 from export_service.container import Container, build_container
 from export_service.observability.access_log import AccessLogMiddleware
+from export_service.observability.http_metrics import HttpMetricsMiddleware
 from export_service.observability.logging_setup import configure_logging
 from export_service.observability.request_context import RequestIdMiddleware
 from export_service.web import health
 from export_service.web.api import me
-from export_service.web.errors import install_access_handlers
+from export_service.web.errors import UnhandledErrorMiddleware, install_access_handlers, install_error_handlers
 from export_service.web.pages import auth, dashboard, definitions, jobs, ramp, schedules, users
 from export_service.web.templating import STATIC_DIR
 
@@ -44,10 +45,17 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
             container.schedules.recover_after_restart()
             container.jobs.start()
             container.schedule_poller.start()
+            container.housekeeping_poller.start()
             logger.info(
                 "service started",
                 extra={"var_dir": str(container.paths.var_dir), "schema_version": schema_version},
             )
+            if not (settings.ssl_certfile or settings.trust_proxy_headers):
+                logger.warning(
+                    "NO HTTPS: neither SSL_CERTFILE/SSL_KEYFILE nor TRUST_PROXY_HEADERS is set, so passwords "
+                    "typed at login cross the network in clear text. Serve HTTPS directly (SSL_CERTFILE and "
+                    "SSL_KEYFILE) or put a TLS proxy such as IIS in front (TRUST_PROXY_HEADERS=true)."
+                )
             if settings.auth_backend == "fake":
                 logger.warning(
                     "DEMO MODE: AUTH_BACKEND=fake, so LDAP is not checked. Anyone can ask for access "
@@ -57,16 +65,21 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
             logger.info("service stopping")
             container.schedule_poller.stop()
             container.jobs.stop()
+            container.housekeeping_poller.stop()
+            container.http_metrics.flush()  # what the last few seconds counted
         finally:
             logging_handle.close()
 
     app = FastAPI(title="Oracle Export Service", lifespan=lifespan)
     app.state.container = container
-    # Starlette runs the last-added middleware outermost: the request ID is set
-    # before the access log line is written.
+    # Starlette runs the last-added middleware outermost. From the inside out: unexpected errors become
+    # a 500 response, which the metrics and the access log then see; the request ID is set before all of them.
+    app.add_middleware(UnhandledErrorMiddleware)
+    app.add_middleware(HttpMetricsMiddleware, record=container.http_metrics.record)
     app.add_middleware(AccessLogMiddleware)
     app.add_middleware(RequestIdMiddleware)
     install_access_handlers(app)
+    install_error_handlers(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(health.router)
     app.include_router(auth.router)
