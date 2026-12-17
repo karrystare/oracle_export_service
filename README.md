@@ -18,6 +18,16 @@ Each Definition names a Template (.xlsx), a Target Sheet and a Start Cell such a
 - **Cleaning.** Values Excel can't hold are fixed and counted on the job page: timezone-aware times become UTC without the timezone, illegal control characters are removed, and text is cut to Excel's 32,767-character limit. The JSON Output keeps the original values.
 - **Text stays text.** A value like `=1+1` or `#N/A` is written as text, never as a formula or an error.
 
+## Ramp Tests: how many rows can this server export?
+
+An Admin opens **Ramp test** on a Definition, sets the Parameters, the row counts (default 100k, 250k, 500k, 1M, 1.5M, 2M, 3M, 5M), the Memory Cap and which Outputs to measure (Excel by default), and starts it.
+
+- Each **Ramp Step** is an ordinary Job limited to that many rows (`SELECT * FROM (<sql>) WHERE ROWNUM <= :n`). Its Outputs are measured, then thrown away. Steps run one at a time, each in a fresh Worker, and every step uses the Snapshot taken at the start.
+- The test stops at the first **Ceiling Failure**: out of memory, the Worker killed, or Oracle cutting the session. The result reads "Can export up to 1,000,000 rows. Fails by 1,500,000 (out of memory at 24.0 GB)". The quoted number is always one that was seen to succeed.
+- Fewer rows than asked means the table ran out: "table exhausted at N rows; ceiling not reached". If every step passes, the test says so and claims no ceiling.
+- Any other failure (an SQL error, a timeout) is retried once. If it fails again, the test is **inconclusive** and claims nothing.
+- The result page, which every approved Account can open, has a chart of Peak Memory against rows, a table of every step and what was tested. **Print / save as PDF** gives a clean document. Tests run on made-up data (`DATA_SOURCE=fake`) are marked DEMO DATA, on screen and on paper.
+
 ## Memory and how a Job can fail
 
 Each Job runs in its own Worker process, so a Job that runs out of memory takes down only its Worker, never the service.

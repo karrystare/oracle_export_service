@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Ramp test {{ ramp.id }} · {{ ramp.snapshot.name }} · Oracle Export Service{% endblock %}
+{% block nav %}{% with active="/ramp-tests" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+{% block content %}
+{% if ramp.is_demo %}<div class="demo-banner" role="note">DEMO DATA: these rows were made up, not fetched from Oracle.</div>{% endif %}
+<div class="page-head">
+  <h1>Ramp test {{ ramp.id }}: {{ ramp.snapshot.name }}
+    {% if ramp.definition_deleted %}<span class="tag">definition deleted</span>{% endif %}</h1>
+  <button type="button" class="secondary no-print" onclick="window.print()">Print / save as PDF</button>
+</div>
+{% include "_ramp_result.html" %}
+
+{% endblock %}

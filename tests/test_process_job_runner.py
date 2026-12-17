@@ -5,6 +5,7 @@ import os
 import threading
 import time
 
+import psutil
 import pytest
 
 from conftest import make_template
@@ -283,3 +284,25 @@ def wait_until(condition, seconds=WAIT_SECONDS):
     while not condition():
         assert time.monotonic() < deadline, "timed out"
         time.sleep(0.05)
+
+
+def test_a_job_ends_only_once_its_worker_has_gone_so_the_next_one_starts_alone(make_runner):
+    """A Ramp Step queues the next step the moment one ends: that step must find the server to itself."""
+    runner = make_runner(max_workers=2)
+    events = Events()
+    worker_alive_at_end = []
+
+    def on_event(event):
+        events(event)
+        if isinstance(event, WorkerFinished) and event.job_id == 1:
+            [first] = started(events, 1)
+            worker_alive_at_end.append(psutil.pid_exists(first.pid) and psutil.Process(first.pid).status() != "zombie")
+            runner.submit(fake_job(2))
+
+    runner.start(on_event)
+    runner.submit(fake_job(1))
+    events.wait_for(1, 2)
+
+    assert worker_alive_at_end == [False]
+    [second] = started(events, 2)
+    assert second.running_jobs == 1, "no other Job was running when it started"

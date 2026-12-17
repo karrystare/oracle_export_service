@@ -43,7 +43,7 @@
           {% if account.is_admin %}
           <a href="/definitions/{{ d.id }}/edit">Edit</a>
           <a href="/definitions/{{ d.id }}/copy">Copy</a>
-          <span class="soon" title="Arrives with the Ramp Test ticket">Ramp test</span>
+          <a href="/definitions/{{ d.id }}/ramp-test">Ramp test</a>
           <a class="danger-link" href="/definitions/{{ d.id }}/delete">Delete</a>
           {% endif %}
         </div>

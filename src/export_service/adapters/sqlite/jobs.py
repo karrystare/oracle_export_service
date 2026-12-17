@@ -35,10 +35,11 @@ class SqliteJobRepository:
         with closing(self._db.connect()) as conn:
             cursor = conn.execute(
                 "INSERT INTO jobs (kind, definition_id, definition_snapshot, params, requested_by, row_limit, "
-                "memory_cap_bytes, status, stage, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "memory_cap_bytes, ramp_test_id, ramp_step_no, retry_of_job_id, status, stage, queued_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (job.kind.value, job.definition_id, job.snapshot_json, job.params_json, job.requested_by,
-                 job.row_limit, job.memory_cap_bytes, JobStatus.QUEUED.value, JobStage.QUEUED.value,
-                 job.queued_at.isoformat()),
+                 job.row_limit, job.memory_cap_bytes, job.ramp_test_id, job.ramp_step_no, job.retry_of_job_id,
+                 JobStatus.QUEUED.value, JobStage.QUEUED.value, job.queued_at.isoformat()),
             )
             job_id = cursor.lastrowid
         return self.get(job_id)
@@ -56,6 +57,9 @@ class SqliteJobRepository:
                 params.append(value)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         return self._query(f"{_SELECT} {where} ORDER BY j.id DESC LIMIT ?", (*params, limit))
+
+    def ramp_steps(self, ramp_test_id: int) -> list[Job]:
+        return self._query(f"{_SELECT} WHERE j.ramp_test_id = ? ORDER BY j.id", (ramp_test_id,))
 
     def last_runs(self) -> dict[int, Job]:
         rows = self._query(
@@ -143,6 +147,10 @@ def _job(row: sqlite3.Row) -> Job:
         host_total_mem=row["host_total_mem"],
         host_avail_mem_at_start=row["host_avail_mem_at_start"],
         concurrent_jobs_at_start=row["concurrent_jobs_at_start"],
+        row_limit=row["row_limit"],
+        ramp_test_id=row["ramp_test_id"],
+        ramp_step_no=row["ramp_step_no"],
+        retry_of_job_id=row["retry_of_job_id"],
         requested_by_name=row["requested_by_name"],
         definition_deleted=bool(row["definition_deleted"]),
         cleaning_counts=json.loads(row["cleaning_counts"]) if row["cleaning_counts"] else {},

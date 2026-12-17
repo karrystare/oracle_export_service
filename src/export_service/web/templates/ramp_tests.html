@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Ramp tests · Oracle Export Service{% endblock %}
+{% block nav %}{% with active="/ramp-tests" %}{% include "_nav.html" %}{% endwith %}{% endblock %}
+{% block content %}
+<h1>Ramp tests</h1>
+{% if ramps %}
+<table class="list">
+  <thead><tr><th>#</th><th>Definition</th><th>Outcome</th><th>Memory Cap</th><th>Started</th></tr></thead>
+  <tbody>
+  {% for ramp in ramps %}
+    <tr data-ramp="{{ ramp.id }}">
+      <td><a href="/ramp-tests/{{ ramp.id }}">{{ ramp.id }}</a></td>
+      <td>{{ ramp.snapshot.name }}{% if ramp.definition_deleted %} <span class="tag">definition deleted</span>{% endif %}
+        {% if ramp.is_demo %} <span class="tag">demo data</span>{% endif %}</td>
+      <td data-ramp-status="{{ ramp.status.value }}">{% if ramp.status.is_finished %}{{ ramp.outcome_text }}{% else %}<span class="muted">Running…</span>{% endif %}</td>
+      <td>{{ size(ramp.memory_cap_bytes) }}</td>
+      <td>{{ ramp.started_at.strftime("%Y-%m-%d %H:%M") }} UTC<div class="muted small">{{ ramp.created_by_name or "" }}</div></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No ramp tests yet. An Admin starts one from the Definitions list.</p>
+{% endif %}
+{% endblock %}

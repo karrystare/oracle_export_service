@@ -121,6 +121,10 @@ class Job:
     host_total_mem: int | None = None
     host_avail_mem_at_start: int | None = None
     concurrent_jobs_at_start: int | None = None
+    row_limit: int | None = None
+    ramp_test_id: int | None = None
+    ramp_step_no: int | None = None
+    retry_of_job_id: int | None = None
     # Live only, while the Job runs: the Worker's private memory at the last sample.
     memory_now_bytes: int | None = None
     requested_by_name: str | None = None

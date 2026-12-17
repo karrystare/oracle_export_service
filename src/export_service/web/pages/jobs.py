@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from export_service.container import Container
 from export_service.domain.accounts import Account, AccountStatus
-from export_service.domain.jobs import Job, JobStage, JobStatus, OutputKind
+from export_service.domain.jobs import Job, JobKind, JobStage, JobStatus, OutputKind
 from export_service.services.jobs import DefinitionNotRunnable, JobChangeRefused, JobsStopping
 from export_service.web.deps import current_account, get_container
 from export_service.web.downloads import attachment
@@ -120,7 +120,8 @@ def download(
     container: Container = Depends(get_container),
 ) -> Response:
     job = container.jobs.get(account, job_id)
-    if job is None or job.status is not JobStatus.SUCCEEDED or kind not in _wanted_outputs(job):
+    if (job is None or job.status is not JobStatus.SUCCEEDED or kind not in _wanted_outputs(job)
+            or job.kind is JobKind.RAMP_STEP):  # a Ramp Step's Outputs are never kept
         raise HTTPException(404)
     output = container.jobs.output(account, job_id, kind)
     if output is None:
@@ -142,7 +143,7 @@ def _job_context(container: Container, account: Account, job_id: int) -> dict:
     # A Worker that is still starting up is shown on the Queued step.
     current = JobStage.QUEUED if job.stage is JobStage.STARTING else job.stage
     outputs = []
-    if job.status is JobStatus.SUCCEEDED:
+    if job.status is JobStatus.SUCCEEDED and job.kind is not JobKind.RAMP_STEP:
         outputs = [(kind, container.jobs.output(account, job.id, kind) is not None) for kind in _wanted_outputs(job)]
     return {
         "account": account,

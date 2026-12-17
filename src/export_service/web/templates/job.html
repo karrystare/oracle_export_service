@@ -4,6 +4,11 @@
 {% block content %}
 <h1>{{ job.snapshot.name }} <span class="muted">· job {{ job.id }}</span>
   {% if job.definition_deleted %}<span class="tag">definition deleted</span>{% endif %}</h1>
+{% if job.ramp_test_id %}
+<p class="notice">Ramp Step {{ job.ramp_step_no }}{% if job.retry_of_job_id %} (retry of <a href="/jobs/{{ job.retry_of_job_id }}">job {{ job.retry_of_job_id }}</a>){% endif %}
+  of <a href="/ramp-tests/{{ job.ramp_test_id }}">Ramp Test {{ job.ramp_test_id }}</a>, limited to {{ "{:,}".format(job.row_limit or 0) }} rows.
+  Its Outputs are measured and discarded.</p>
+{% endif %}
 <dl class="facts">
   <dt>Run by</dt><dd>{{ job.requested_by_name or "Scheduler" }}</dd>
   <dt>Queued</dt><dd>{{ job.queued_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC</dd>
