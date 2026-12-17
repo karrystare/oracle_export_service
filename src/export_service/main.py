@@ -16,7 +16,7 @@ from export_service.observability.request_context import RequestIdMiddleware
 from export_service.web import health
 from export_service.web.api import me
 from export_service.web.errors import install_access_handlers
-from export_service.web.pages import auth, dashboard, users
+from export_service.web.pages import auth, dashboard, definitions, users
 from export_service.web.templating import STATIC_DIR
 
 logger = logging.getLogger("export_service")
@@ -64,5 +64,6 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
     app.include_router(auth.router)
     app.include_router(dashboard.router)
     app.include_router(users.router)
+    app.include_router(definitions.router)
     app.include_router(me.router)
     return app

@@ -1,18 +1,28 @@
 import os
 import tempfile
 from datetime import UTC, datetime
+from io import BytesIO
+
+import openpyxl
 
 import pytest
 from fastapi.testclient import TestClient
 
 from export_service.adapters.fakes.authenticator import FakeAuthenticator
 from export_service.adapters.fakes.clock import FakeClock
+from export_service.adapters.security.argon2_hasher import Argon2PasswordHasher
 from export_service.config import Settings
 from export_service.container import build_container
 from export_service.domain.accounts import AccountSource, AccountStatus, NewAccount
 from export_service.main import create_app
 
 _TEMP_VARS = ("TEMP", "TMP", "TMPDIR")
+
+# Connection passwords live only in settings; tests check they never leak.
+ORACLE_CONNECTIONS = {
+    "DWH": {"dsn": "dwh-host/DWHPDB", "user": "report", "password": "dwh-secret-pw"},
+    "CRM": {"dsn": "crm-host/CRMPDB", "user": "report", "password": "crm-secret-pw"},
+}
 
 LOCAL_ADMIN = "admin"
 INITIAL_PASSWORD = "initial-pass-123"
@@ -44,6 +54,7 @@ def make_settings(var_dir, **overrides):
         # TestClient talks plain http, and an http client never sends a Secure cookie back.
         "session_cookie_secure": False,
         "auth_backend": "fake",
+        "oracle_connections": ORACLE_CONNECTIONS,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -71,9 +82,13 @@ def directory():
     return FakeAuthenticator(DIRECTORY)
 
 
+# Real argon2id, at a work factor that keeps the suite fast. Production uses argon2-cffi's defaults.
+CHEAP_HASHER = Argon2PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
+
+
 @pytest.fixture
 def container(settings, clock, directory):
-    return build_container(settings, clock=clock, authenticator=directory)
+    return build_container(settings, clock=clock, authenticator=directory, hasher=CHEAP_HASHER)
 
 
 @pytest.fixture
@@ -109,3 +124,15 @@ def act_as(client, container, account):
 def another_browser(client):
     """A second client on the same running app, with its own cookies."""
     return TestClient(client.app)
+
+
+def make_template(*sheets: str) -> bytes:
+    """An .xlsx Template with these sheet names (default: Data and Notes)."""
+    sheets = sheets or ("Data", "Notes")
+    workbook = openpyxl.Workbook()
+    workbook.active.title = sheets[0]
+    for name in sheets[1:]:
+        workbook.create_sheet(name)
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()

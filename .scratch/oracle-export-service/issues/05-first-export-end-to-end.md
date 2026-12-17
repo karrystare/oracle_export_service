@@ -33,3 +33,6 @@
 
 **Tests**
 - [ ] Tests use real child processes with the fake data source.
+
+**Carried over from 04**
+- [ ] A Job whose Definition has since been deleted stays readable and is labelled "definition deleted".

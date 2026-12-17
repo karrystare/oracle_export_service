@@ -34,3 +34,6 @@
 - [ ] There's a Ramp Tests list page.
 - [ ] On startup, any unfinished Ramp Test is marked `interrupted`.
 - [ ] The Audit Log records Ramp Test starts.
+
+**Carried over from 04**
+- [ ] A Ramp Test whose Definition has since been deleted stays readable and is labelled "definition deleted".

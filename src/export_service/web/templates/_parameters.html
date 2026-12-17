@@ -1,0 +1,4 @@
+<div id="parameters" class="parameters">
+  <span class="muted small">Parameters found in the SQL:</span>
+  {% for name in parameters %}<code data-parameter="{{ name }}">:{{ name }}</code>{% else %}<span class="muted small">none</span>{% endfor %}
+</div>

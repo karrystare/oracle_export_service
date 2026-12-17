@@ -3,13 +3,21 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The folder that holds the package's parent folder: the project root in a
 # source checkout (src/export_service) and the bundle root in an offline
 # package (app/export_service).
 APP_HOME = Path(__file__).resolve().parents[2]
+
+
+class OracleConnection(BaseModel):
+    """One entry of ORACLE_CONNECTIONS. The password lives only in the environment, never in SQLite."""
+
+    dsn: str
+    user: str
+    password: SecretStr
 
 
 class Settings(BaseSettings):
@@ -44,6 +52,9 @@ class Settings(BaseSettings):
     ldap_user_filter: str = "(sAMAccountName={username})"
     # With AUTH_BACKEND=fake, any username logs in with this password (and still needs approval).
     demo_password: SecretStr = SecretStr("demo")
+
+    # Oracle connections by name, as JSON: {"DWH": {"dsn": "...", "user": "...", "password": "..."}}
+    oracle_connections: dict[str, OracleConnection] = Field(default_factory=dict)
 
     log_level: str = "INFO"
     log_file_max_bytes: int = 10 * 1024 * 1024

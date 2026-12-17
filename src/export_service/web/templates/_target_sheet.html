@@ -1,0 +1,12 @@
+<div id="target-sheet">
+  <label>Target sheet
+    {% if sheets %}
+    <select name="target_sheet">
+      {% for sheet in sheets %}<option value="{{ sheet }}"{% if sheet == selected %} selected{% endif %}>{{ sheet }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <select name="target_sheet" disabled><option>Choose a Template first</option></select>
+    {% endif %}
+  </label>
+  {% if error %}<p class="error field-error">{{ error }}</p>{% endif %}
+</div>

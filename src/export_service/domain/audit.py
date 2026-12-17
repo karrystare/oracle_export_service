@@ -14,6 +14,9 @@ class AuditAction(StrEnum):
     ROLE_CHANGED = "role_changed"
     ACCOUNT_DISABLED = "account_disabled"
     ACCOUNT_RE_ENABLED = "account_re_enabled"
+    DEFINITION_CREATED = "definition_created"
+    DEFINITION_UPDATED = "definition_updated"
+    DEFINITION_DELETED = "definition_deleted"
 
 
 @dataclass(frozen=True)
