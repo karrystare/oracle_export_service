@@ -12,6 +12,7 @@ from export_service.domain.accounts import Role
 from export_service.domain.jobs import JobStatus
 from export_service.domain.ramp import RampStatus
 from export_service.main import create_app
+from export_service.ports.jobs import WorkerStarted
 from test_ramp_service import draft, fail_step, pass_step
 
 
@@ -74,8 +75,11 @@ def test_starting_runs_the_first_step_and_opens_the_result_page(client, containe
     assert (ramp.steps, ramp.memory_cap_bytes, ramp.params) == ([100_000, 250_000, 1_000_000], 6 * GB,
                                                                  {"period": "2026-01"})
     page = text(client.get(f"/ramp-tests/{ramp_id}"))
-    assert "Running step 1 of 3 (100,000 rows)" in page
+    assert "Step 1 of 3 (100,000 rows): waiting for an idle server" in page
     assert 'hx-trigger="every 2s"' in page
+
+    job_runner.emit(WorkerStarted(container.ramps.steps(ramp_id)[-1].id, pid=1, running_jobs=1))
+    assert "Running step 1 of 3 (100,000 rows)" in text(client.get(f"/ramp-tests/{ramp_id}/progress"))
 
 
 @pytest.mark.parametrize(("form", "message"), [
@@ -181,3 +185,36 @@ def test_a_ramp_steps_job_page_points_back_to_its_ramp_test(client, container, a
     assert "expired" not in page
     assert "measured and discarded" in page
     assert client.get(f"/jobs/{step.id}/download/xlsx").status_code == 404
+
+
+def test_a_second_ramp_test_is_refused_while_one_runs(client, container, admin, definition, job_runner):
+    act_as(client, container, admin)
+    first = ramp_id_from(start_from_page(client, definition))
+
+    response = start_from_page(client, definition)
+
+    assert response.status_code == 400
+    assert f"Ramp Test {first} is still running" in text(response)
+
+
+def test_an_export_queued_during_a_ramp_test_says_why_it_waits(client, container, admin, user, definition, job_runner):
+    act_as(client, container, admin)
+    ramp_id = ramp_id_from(start_from_page(client, definition))
+    job_runner.emit(WorkerStarted(container.ramps.steps(ramp_id)[-1].id, pid=1, running_jobs=1))
+    export = container.jobs.run_export(user, definition.id, {"period": "2026-01"})
+
+    page = text(client.get(f"/jobs/{export.id}"))
+
+    assert "Queued: ramp test in progress" in page
+    assert f'href="/ramp-tests/{ramp_id}"' in page
+
+
+def test_every_step_shows_it_ran_with_no_other_job(client, container, admin, definition, job_runner):
+    act_as(client, container, admin)
+    ramp_id = ramp_id_from(start_from_page(client, definition, steps="100k"))
+    [step] = container.ramps.steps(ramp_id)
+    job_runner.emit(WorkerStarted(step.id, pid=1, running_jobs=1))
+
+    row = re.search(r'<tr data-step="1">(.*?)</tr>', text(client.get(f"/ramp-tests/{ramp_id}")), re.S).group(1)
+
+    assert re.search(r"<td[^>]*>\s*0\s*</td>", row), "Other jobs running: 0"

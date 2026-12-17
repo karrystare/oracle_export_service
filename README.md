@@ -23,6 +23,11 @@ Each Definition names a Template (.xlsx), a Target Sheet and a Start Cell such a
 An Admin opens **Ramp test** on a Definition, sets the Parameters, the row counts (default 100k, 250k, 500k, 1M, 1.5M, 2M, 3M, 5M), the Memory Cap and which Outputs to measure (Excel by default), and starts it.
 
 - Each **Ramp Step** is an ordinary Job limited to that many rows (`SELECT * FROM (<sql>) WHERE ROWNUM <= :n`). Its Outputs are measured, then thrown away. Steps run one at a time, each in a fresh Worker, and every step uses the Snapshot taken at the start.
+- **Each step has the server to itself,** so nobody can blame its numbers on another Job.
+  - Only one Ramp Test runs at a time.
+  - Before a step starts, the server stops starting new Jobs and waits for the running ones to finish. The test shows "waiting for an idle server".
+  - While a step runs, newly queued Exports and Scheduled Runs wait, and their page says "Queued: ramp test in progress".
+  - Between steps, those Jobs run first. Every step records 0 other jobs running.
 - The test stops at the first **Ceiling Failure**: out of memory, the Worker killed, or Oracle cutting the session. The result reads "Can export up to 1,000,000 rows. Fails by 1,500,000 (out of memory at 24.0 GB)". The quoted number is always one that was seen to succeed.
 - Fewer rows than asked means the table ran out: "table exhausted at N rows; ceiling not reached". If every step passes, the test says so and claims no ceiling.
 - Any other failure (an SQL error, a timeout) is retried once. If it fails again, the test is **inconclusive** and claims nothing.

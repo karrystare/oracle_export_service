@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from export_service.container import Container
 from export_service.domain.accounts import Account
-from export_service.domain.jobs import OutputKind
+from export_service.domain.jobs import JobStatus, OutputKind
 from export_service.domain.ramp import DEFAULT_STEPS, RampTest, parse_row_counts
 from export_service.services.jobs import DefinitionNotRunnable, JobsStopping
 from export_service.services.ramp import RampRefused
@@ -136,6 +136,9 @@ def _running_text(ramp: RampTest, steps) -> str | None:
     if current is None:
         return "Starting…"
     retry = " (retry)" if current.retry_of_job_id else ""
+    if current.status is JobStatus.QUEUED:
+        return (f"Step {current.ramp_step_no} of {len(ramp.steps)} ({current.row_limit:,} rows){retry}: "
+                "waiting for an idle server…")
     return (f"Running step {current.ramp_step_no} of {len(ramp.steps)} "
             f"({current.row_limit:,} rows){retry}…")
 

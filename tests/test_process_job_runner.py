@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+from dataclasses import replace
 
 import psutil
 import pytest
@@ -306,3 +307,70 @@ def test_a_job_ends_only_once_its_worker_has_gone_so_the_next_one_starts_alone(m
     assert worker_alive_at_end == [False]
     [second] = started(events, 2)
     assert second.running_jobs == 1, "no other Job was running when it started"
+
+
+def ramp_step(job_id, *hints):
+    return replace(fake_job(job_id, *hints), exclusive=True)
+
+
+def ended_before_started(events, first, second):
+    """True if Job `first` ended before Job `second` started."""
+    order = [(type(event), event.job_id) for event in events.items
+             if isinstance(event, WorkerStarted | WorkerFinished | WorkerFailed)]
+    ended = next(i for i, (kind, job_id) in enumerate(order) if job_id == first and kind is not WorkerStarted)
+    begun = next(i for i, (kind, job_id) in enumerate(order) if job_id == second and kind is WorkerStarted)
+    return ended < begun
+
+
+def test_a_ramp_step_waits_for_an_idle_server_and_holds_back_jobs_queued_after_it(make_runner):
+    runner = make_runner(max_workers=4)
+    events = Events()
+    runner.start(events)
+
+    runner.submit(fake_job(1, "sleep 2"))
+    wait_until(lambda: started(events, 1))
+    runner.submit(ramp_step(2))
+    runner.submit(fake_job(3))
+    events.wait_for(1, 2, 3)
+
+    assert ended_before_started(events, 1, 2), "the step waited for the running Job"
+    assert ended_before_started(events, 2, 3), "the Job queued after the step waited for it"
+    [step] = started(events, 2)
+    assert step.running_jobs == 1, "the step ran alone"
+
+
+def test_jobs_queued_during_a_step_run_before_the_next_step(make_runner):
+    runner = make_runner(max_workers=4)
+    events = Events()
+
+    def on_event(event):
+        events(event)
+        if isinstance(event, WorkerFinished) and event.job_id == 1:
+            runner.submit(ramp_step(3))  # the Ramp Test queues its next step as one ends
+
+    runner.start(on_event)
+    runner.submit(ramp_step(1, "sleep 1"))
+    wait_until(lambda: started(events, 1))
+    runner.submit(fake_job(2, "sleep 1"))  # an Export queued during the step
+    events.wait_for(1, 2, 3)
+
+    assert ended_before_started(events, 1, 2), "the Export waited for the step"
+    assert ended_before_started(events, 2, 3), "the Export ran before the next step"
+
+
+def test_cancelling_a_waiting_step_releases_the_hold_at_once(make_runner):
+    runner = make_runner(max_workers=4)
+    events = Events()
+    runner.start(events)
+    runner.submit(fake_job(1, "sleep 4"))
+    wait_until(lambda: started(events, 1))
+    runner.submit(ramp_step(2))
+    runner.submit(fake_job(3))
+    time.sleep(0.5)
+    assert not started(events, 3), "held back behind the step"
+
+    assert runner.cancel(2)
+
+    wait_until(lambda: started(events, 3))
+    assert not events.of(WorkerFinished, 1), "Job 3 started while Job 1 still ran"
+    events.wait_for(1, 3)

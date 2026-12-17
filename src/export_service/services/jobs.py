@@ -97,7 +97,12 @@ class JobService:
         self._cancelled_by: dict[int, str] = {}
         self._stopping = False
         self._lock = threading.Lock()
+        self._started_listeners: list[Callable[[Job], None]] = []
         self._finished_listeners: list[Callable[[Job], None]] = []
+
+    def when_started(self, listener: Callable[[Job], None]) -> None:
+        """Call listener with each Job once its Worker has started."""
+        self._started_listeners.append(listener)
 
     def when_finished(self, listener: Callable[[Job], None]) -> None:
         """Call listener with each Job once it has ended, its Job Log entry complete."""
@@ -186,7 +191,8 @@ class JobService:
         )
         logger.info("ramp step queued", extra={"job_id": job.id, "ramp_test_id": ramp.id, "rows": rows})
         self._runner.submit(ExportRequest(job.id, ramp.snapshot, ramp.params, template, row_limit=rows,
-                                          keep_outputs=False, memory_cap_bytes=ramp.memory_cap_bytes))
+                                          keep_outputs=False, memory_cap_bytes=ramp.memory_cap_bytes,
+                                          exclusive=True))
         return job
 
     def cancel(self, actor: Account, job_id: int, reason: str | None = None) -> None:
@@ -258,6 +264,7 @@ class JobService:
                                   worker_pid=event.pid, concurrent_jobs_at_start=event.running_jobs - 1,
                                   host_total_mem=event.host_total_mem, host_avail_mem_at_start=event.host_avail_mem)
                 logger.info("job started", extra={"job_id": job_id, "worker_pid": event.pid})
+                self._tell(self._started_listeners, job_id)
             case MemorySampled():
                 self._memory_sampled(event, now)
             case StageReached():
@@ -275,7 +282,7 @@ class JobService:
                 self._jobs.update(job_id, status=JobStatus.SUCCEEDED, stage=JobStage.READY, finished_at=now,
                                   peak_rss_bytes=_peak(live, event.peak_bytes))
                 logger.info("job succeeded", extra={"job_id": job_id, "peak_rss_bytes": _peak(live, event.peak_bytes)})
-                self._tell_finished(job_id)
+                self._tell(self._finished_listeners, job_id)
             case WorkerFailed():
                 live = self._finish(job_id)
                 with self._lock:
@@ -287,17 +294,17 @@ class JobService:
                                   peak_rss_bytes=_peak(live, event.peak_bytes))
                 logger.warning("job failed", extra={"job_id": job_id, "status": event.status.value,
                                                     "error_type": event.error_type})
-                self._tell_finished(job_id)
+                self._tell(self._finished_listeners, job_id)
 
-    def _tell_finished(self, job_id: int) -> None:
-        if not self._finished_listeners:
+    def _tell(self, listeners: list[Callable[[Job], None]], job_id: int) -> None:
+        if not listeners:
             return
         job = self._jobs.get(job_id)
-        for listener in self._finished_listeners:
+        for listener in listeners:
             try:
                 listener(job)
             except Exception:
-                logger.exception("a job-finished listener failed", extra={"job_id": job_id})
+                logger.exception("a job listener failed", extra={"job_id": job_id})
 
     def _memory_sampled(self, event: MemorySampled, now: datetime) -> None:
         with self._lock:

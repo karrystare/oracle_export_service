@@ -153,6 +153,9 @@ def _job_context(container: Container, account: Account, job_id: int) -> dict:
         "current_index": stages.index(current) if current in stages else 0,
         "outputs": outputs,
         "expired": bool(outputs) and not any(available for _, available in outputs),
+        # Jobs queue behind a Ramp Test's steps: say so, rather than leave them wondering.
+        "held_by_ramp": (container.ramps.active()
+                         if job.status is JobStatus.QUEUED and job.kind is not JobKind.RAMP_STEP else None),
     }
 
 

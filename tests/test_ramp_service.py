@@ -68,7 +68,7 @@ def fail_step(job_runner, job, status, message="failed"):
 def test_starting_a_ramp_test_queues_its_first_step_as_a_measured_job(ramps, admin, definition, job_runner):
     ramp = start(ramps, admin, definition, memory_cap_bytes=6 * GB)
 
-    assert ramp.status is RampStatus.RUNNING
+    assert ramp.status is RampStatus.WAITING_FOR_IDLE
     assert (ramp.steps, ramp.memory_cap_bytes, ramp.params) == ([100_000, 250_000, 500_000], 6 * GB, {"period": "2026-01"})
     [request] = job_runner.pending
     assert (request.row_limit, request.memory_cap_bytes, request.keep_outputs) == (100_000, 6 * GB, False)
@@ -81,6 +81,7 @@ def test_excel_only_is_measured_unless_asked_otherwise(ramps, admin, definition,
     ramp = start(ramps, admin, definition)
     assert (ramp.snapshot.output_xlsx, ramp.snapshot.output_json) == (True, False)
     assert (job_runner.pending[0].snapshot.output_xlsx, job_runner.pending[0].snapshot.output_json) == (True, False)
+    ramps.cancel(admin, ramp.id)  # one Ramp Test at a time
 
     both = start(ramps, admin, definition, outputs={OutputKind.XLSX, OutputKind.JSON})
     assert (both.snapshot.output_xlsx, both.snapshot.output_json) == (True, True)
@@ -190,3 +191,34 @@ def test_a_ramp_test_on_made_up_data_is_flagged_as_a_demo(var_dir, clock, direct
         ramp = container.ramps.start(admin, definition.id, {}, [10])
 
     assert (ramp.is_demo, ramp.fetch_method) == (True, "fake")
+
+
+
+
+def test_only_one_ramp_test_runs_at_a_time(ramps, admin, definition, job_runner):
+    first = start(ramps, admin, definition)
+
+    with pytest.raises(RampRefused, match=f"Ramp Test {first.id} is still running"):
+        start(ramps, admin, definition)
+
+    ramps.cancel(admin, first.id)
+    assert start(ramps, admin, definition).id != first.id
+
+
+def test_each_step_waits_for_an_idle_server_then_has_it_to_itself(ramps, admin, definition, job_runner, container,
+                                                                   user):
+    ramp = start(ramps, admin, definition)
+    [request] = job_runner.pending
+    assert request.exclusive, "the runner holds other Jobs back for it"
+    assert ramps.get(ramp.id).status is RampStatus.WAITING_FOR_IDLE
+
+    step = current_step(ramps, ramp)
+    job_runner.emit(WorkerStarted(step.id, pid=1, running_jobs=1))
+    assert ramps.get(ramp.id).status is RampStatus.RUNNING
+
+    job_runner.emit(RowsFetched(step.id, rows=step.row_limit, columns=4, fetch_ms=5, fetch_method="fake"))
+    job_runner.emit(WorkerFinished(step.id, peak_bytes=GB))
+    assert ramps.get(ramp.id).status is RampStatus.WAITING_FOR_IDLE, "the next step waits again"
+
+    container.jobs.run_export(user, definition.id, {"period": "2026-01"})
+    assert not job_runner.pending[-1].exclusive, "an ordinary Export shares the server"
