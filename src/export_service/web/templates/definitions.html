@@ -19,7 +19,7 @@
 {% if definitions %}
 <table class="list">
   <thead>
-    <tr><th>Name</th><th>Connection</th><th>Outputs</th><th>Template</th><th>Last run</th>
+    <tr><th>Name</th><th>Connection</th><th>Outputs</th><th>Excel</th><th>Last run</th>
       <th>Peak memory</th><th>Latest</th><th>Updated</th><th>Actions</th></tr>
   </thead>
   <tbody>
@@ -28,7 +28,8 @@
       <td><strong>{{ d.name }}</strong>{% if d.description %}<div class="muted small">{{ d.description }}</div>{% endif %}</td>
       <td>{{ d.connection_name }}</td>
       <td>{{ d.outputs | join(", ") }}</td>
-      <td>{% if d.template_filename %}{{ d.template_filename }}<div class="muted small">{{ d.target_sheet }}!{{ d.start_cell }}</div>{% else %}—{% endif %}</td>
+      <td>{% if d.uses_template %}{{ d.template_filename }}<div class="muted small">{{ d.target_sheet }}!{{ d.start_cell }}</div>
+        {%- elif d.output_xlsx %}Plain Workbook<div class="muted small">{{ plain_sheet }}!{{ d.start_cell }}</div>{% else %}—{% endif %}</td>
       {% set last = last_runs.get(d.id) %}
       <td>{% if last %}<span data-status="{{ last.status.value }}" class="{{ 'error' if last.status.is_failure }}">
           {%- if last.visible_to(account) %}<a href="/jobs/{{ last.id }}">{{ status_labels[last.status.value] }}</a>{% else %}{{ status_labels[last.status.value] }}{% endif -%}

@@ -7,6 +7,8 @@ from datetime import datetime
 EXCEL_MAX_ROWS = 1_048_576
 EXCEL_MAX_COLUMNS = 16_384
 DEFAULT_ROWS_PER_SHEET = 1_000_000
+# A Plain Workbook's rows go on this sheet, then on "Data (2)", "Data (3)"...
+PLAIN_SHEET = "Data"
 
 _BIND = re.compile(r"[A-Za-z][A-Za-z0-9_$#]*")
 _Q_QUOTE_CLOSERS = {"[": "]", "{": "}", "(": ")", "<": ">"}
@@ -120,7 +122,10 @@ class TemplateFile:
 
 @dataclass(frozen=True)
 class DefinitionDraft:
-    """What an Admin typed into the editor. template=None means "keep the current one"."""
+    """What an Admin typed into the editor. template=None means "keep the current one".
+
+    use_template=False is a Plain Workbook: any Template is dropped and pandas writes the Excel Output.
+    """
 
     name: str
     description: str
@@ -134,6 +139,7 @@ class DefinitionDraft:
     write_headers: bool
     rows_per_sheet: int = DEFAULT_ROWS_PER_SHEET
     copy_template_from: int | None = None
+    use_template: bool = True
 
 
 @dataclass(frozen=True)
@@ -165,6 +171,11 @@ class Definition:
     @property
     def outputs(self) -> list[str]:
         return [label for label, wanted in (("Excel", self.output_xlsx), ("JSON", self.output_json)) if wanted]
+
+    @property
+    def uses_template(self) -> bool:
+        """With a Template its Excel Output fills it; without one, pandas writes a Plain Workbook."""
+        return self.template_filename is not None
 
 
 @dataclass(frozen=True)

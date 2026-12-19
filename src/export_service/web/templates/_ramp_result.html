@@ -80,7 +80,8 @@
   <dt>SQL</dt><dd><pre class="sql">{{ ramp.snapshot.sql_text }}</pre></dd>
   {% for name, value in ramp.params.items() %}<dt>{{ name }}</dt><dd><code>{{ value }}</code></dd>{% endfor %}
   <dt>Outputs measured</dt><dd>{{ ((["Excel"] if ramp.snapshot.output_xlsx else []) + (["JSON"] if ramp.snapshot.output_json else [])) | join(" and ") }}</dd>
-  {% if ramp.snapshot.output_xlsx %}<dt>Template</dt><dd>{{ ramp.snapshot.template_filename }} · {{ ramp.snapshot.target_sheet }}!{{ ramp.snapshot.start_cell }} · {{ "{:,}".format(ramp.snapshot.rows_per_sheet) }} rows per sheet</dd>{% endif %}
+  {% if ramp.snapshot.output_xlsx and ramp.snapshot.uses_template %}<dt>Template</dt><dd>{{ ramp.snapshot.template_filename }} · {{ ramp.snapshot.target_sheet }}!{{ ramp.snapshot.start_cell }} · {{ "{:,}".format(ramp.snapshot.rows_per_sheet) }} rows per sheet</dd>
+  {%- elif ramp.snapshot.output_xlsx %}<dt>Excel</dt><dd>Plain Workbook · {{ plain_sheet }}!{{ ramp.snapshot.start_cell }} · {{ "{:,}".format(ramp.snapshot.rows_per_sheet) }} rows per sheet</dd>{% endif %}
   <dt>Fetch method</dt><dd>{{ ramp.fetch_method }}</dd>
   <dt>Memory Cap</dt><dd>{{ size(ramp.memory_cap_bytes) }}</dd>
   <dt>Server RAM</dt><dd>{{ size(server_ram) }}</dd>

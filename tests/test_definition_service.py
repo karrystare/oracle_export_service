@@ -65,7 +65,7 @@ def test_an_admin_creates_a_definition(definitions, admin, clock):
         ({"connection_name": "NOPE"}, "connection_name", "Choose one of the connections"),
         ({"sql_text": " "}, "sql_text", "needs SQL"),
         ({"output_xlsx": False, "output_json": False}, "outputs", "at least one Output"),
-        ({"template": None}, "template", "An Excel Output needs a Template"),
+        ({"template": None}, "template", "Upload a Template, or choose a Plain Workbook"),
         ({"template": TemplateFile("broken.xlsx", b"not a workbook")}, "template", "isn't an Excel workbook"),
         ({"template": TemplateFile("sales.csv", TEMPLATE.data)}, "template", ".xlsx"),
         ({"target_sheet": "Missing"}, "target_sheet", "Choose a sheet"),
@@ -111,6 +111,50 @@ def test_a_json_only_definition_needs_no_template(definitions, admin):
     assert created.template_filename is None
 
 
+def test_an_excel_definition_can_skip_the_template_and_get_a_plain_workbook(definitions, admin):
+    created = definitions.create(admin, draft(use_template=False, template=None, target_sheet=None, start_cell="B2"))
+
+    assert created.output_xlsx and not created.uses_template
+    assert (created.template_filename, created.target_sheet, created.start_cell) == (None, None, "B2")
+    assert definitions.template(created.id) is None
+
+
+def test_a_plain_workbook_ignores_a_template_chosen_before_switching(definitions, admin):
+    created = definitions.create(admin, draft(use_template=False, template=TEMPLATE, target_sheet="Missing"))
+
+    assert (created.template_filename, created.target_sheet) == (None, None)
+    assert definitions.template(created.id) is None
+
+
+def test_a_plain_workbook_keeps_the_placement_rules(definitions, admin):
+    errors = errors_for(definitions, admin, use_template=False, template=None, start_cell="A1", write_headers=True)
+
+    assert errors.keys() == {"start_cell"} and "row 2 or lower" in errors["start_cell"]
+
+
+def test_switching_to_a_plain_workbook_drops_the_template_and_switching_back_needs_one(definitions, admin):
+    created = definitions.create(admin, draft())
+
+    plain = definitions.update(admin, created.id, draft(use_template=False, template=None))
+    assert (plain.uses_template, plain.template_filename, plain.template_sha256, plain.target_sheet) == (
+        False, None, None, None)
+    assert definitions.template(created.id) is None
+
+    with pytest.raises(DefinitionInvalid) as refused:
+        definitions.update(admin, created.id, draft(template=None))
+    assert "Upload a Template" in refused.value.errors["template"]
+    again = definitions.update(admin, created.id, draft())
+    assert again.uses_template and definitions.template(created.id).data == TEMPLATE.data
+
+
+def test_a_copy_of_a_plain_workbook_definition_is_plain_too(definitions, admin):
+    original = definitions.create(admin, draft(use_template=False, template=None, target_sheet=None))
+
+    prefilled = definitions.copy_draft(original.id)
+    assert not prefilled.use_template
+    assert not definitions.create(admin, prefilled).uses_template
+
+
 def test_names_are_unique_among_definitions_that_are_not_deleted(definitions, admin):
     first = definitions.create(admin, draft())
 
@@ -146,6 +190,7 @@ def test_a_copy_starts_from_the_original_and_keeps_its_template(definitions, adm
 
     prefilled = definitions.copy_draft(original.id)
     assert prefilled.name == "Monthly sales (copy)"
+    assert prefilled.use_template
     copy = definitions.create(admin, prefilled)
 
     assert copy.id != original.id

@@ -13,21 +13,18 @@ This is the ExcelWriter port's openpyxl implementation, and where the team's own
 - **Split Sheets.** After `rows_per_sheet` rows, the rows continue on a copy of the Target Sheet made
   before anything was written, named "Data (2)", "Data (3)" and so on, placed after it. openpyxl copies
   values, styles and merged cells, but not images or charts.
-- **Cleaning.** Values Excel can't hold are cleaned and counted: timezone-aware datetimes become UTC
-  without the timezone, illegal XML control characters are removed, and text is cut to 32,767
-  characters. The DataFrame itself is left alone, so the JSON Output keeps the original values.
+- **Cleaning.** Values Excel can't hold are cleaned and counted (see cleaning.clean_value). The
+  DataFrame itself is left alone, so the JSON Output keeps the original values.
 - **Text stays text.** A value like "=1+1" or "#N/A" is written as text, never as a formula or error.
 """
 
 from collections import Counter
 from copy import copy
-from datetime import UTC, datetime
 from io import BytesIO
 from math import ceil
 
 import openpyxl
 import pandas as pd
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.cell.cell import Cell as SheetCell
 from openpyxl.styles.cell_style import StyleArray
 from openpyxl.styles.numbers import is_date_format
@@ -35,11 +32,9 @@ from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.copier import WorksheetCopy
 from openpyxl.worksheet.worksheet import Worksheet
 
+from export_service.adapters.excel.cleaning import clean_value, split_sheet_title
 from export_service.domain.definitions import Cell
 from export_service.ports.building import ExcelBuild, Placement, Progress
-
-EXCEL_MAX_TEXT = 32_767
-SHEET_NAME_MAX = 31
 
 
 class OpenpyxlExcelWriter:
@@ -76,7 +71,7 @@ class OpenpyxlExcelWriter:
                 row, on_sheet = start.row, 0
             for offset, value in enumerate(values):
                 column = start.column + offset
-                cell = SheetCell(sheet, row=row, column=column, value=_clean(value, counts))
+                cell = SheetCell(sheet, row=row, column=column, value=clean_value(value, counts))
                 kind = cell.data_type
                 if kind == "d":
                     cell._style = styles.for_date(offset, cell._style)
@@ -122,29 +117,8 @@ class _StyleRow:
         return variant
 
 
-def _clean(value, counts: Counter):
-    if isinstance(value, str):
-        if ILLEGAL_CHARACTERS_RE.search(value):
-            value = ILLEGAL_CHARACTERS_RE.sub("", value)
-            counts["illegal_characters"] += 1
-        if len(value) > EXCEL_MAX_TEXT:
-            value = value[:EXCEL_MAX_TEXT]
-            counts["long_text"] += 1
-        return value
-    if isinstance(value, float):
-        return None if value != value else value  # NaN is the only float not equal to itself
-    if value is None or value is pd.NaT or value is pd.NA:
-        return None
-    if isinstance(value, datetime) and value.tzinfo is not None:
-        counts["timezone"] += 1
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
-
-
 def _split_sheet(workbook: Workbook, target: Worksheet, number: int) -> Worksheet:
     """What Workbook.copy_worksheet does, but under the final name and right after the previous sheet."""
-    suffix = f" ({number})"
-    title = target.title[: SHEET_NAME_MAX - len(suffix)] + suffix
-    sheet = workbook.create_sheet(title=title, index=workbook.index(target) + number - 1)
+    sheet = workbook.create_sheet(title=split_sheet_title(target.title, number), index=workbook.index(target) + number - 1)
     WorksheetCopy(source_worksheet=target, target_worksheet=sheet).copy_worksheet()
     return sheet

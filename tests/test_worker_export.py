@@ -10,6 +10,7 @@ import openpyxl
 import pandas as pd
 
 from conftest import make_template
+from export_service.adapters.excel.plain_writer import PandasExcelWriter
 from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.data_source import FakeDataSource
 from export_service.adapters.fakes.disk_space import FakeDiskSpace
@@ -55,7 +56,7 @@ def snapshot(**changes) -> DefinitionSnapshot:
 
 def run(request, source=None):
     events = []
-    run_export(request, source or RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append)
+    run_export(request, source or RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasExcelWriter(), PandasJsonWriter(), events.append)
     return events
 
 
@@ -91,6 +92,22 @@ def test_an_export_fetches_with_the_parameters_then_builds_both_outputs():
     data = outputs(events)[OutputKind.JSON]
     assert json.loads(data.data)[0] == {"ID": 1, "NAME": "Ana", "SOLD_AT": "2026-01-05T00:00:00.000000"}
     assert data.size == len(data.data)
+
+
+def test_a_definition_without_a_template_gets_a_plain_workbook_from_pandas():
+    plain = snapshot(template_filename=None, template_sha256=None, target_sheet=None, start_cell="A2",
+                     write_headers=True, output_json=False)
+
+    events = run(ExportRequest(job_id=7, snapshot=plain, params={}, template=None))
+
+    assert events[-1] == WorkerFinished(job_id=7)
+    excel = outputs(events)[OutputKind.XLSX]
+    workbook = openpyxl.load_workbook(BytesIO(excel.data))
+    assert workbook.sheetnames == ["Data"]
+    assert [[cell.value for cell in row] for row in workbook["Data"]["A1:C2"]] == [
+        ["ID", "NAME", "SOLD_AT"],
+        [1, "Ana", datetime(2026, 1, 5)],
+    ]
 
 
 def test_excel_progress_reaches_every_row():
@@ -172,7 +189,7 @@ def scheduled(tmp_path, **changes):
 
 def test_a_scheduled_run_writes_each_output_under_its_partial_name(tmp_path):
     events = []
-    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append,
+    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasExcelWriter(), PandasJsonWriter(), events.append,
                disk=FakeDiskSpace(free=10**9))
 
     assert isinstance(events[-1], WorkerFinished)
@@ -184,7 +201,7 @@ def test_a_scheduled_run_writes_each_output_under_its_partial_name(tmp_path):
 def test_a_scheduled_run_without_room_for_its_file_fails_for_disk_space(tmp_path):
     disk = FakeDiskSpace(free=1_000)
     events = []
-    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append,
+    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasExcelWriter(), PandasJsonWriter(), events.append,
                disk=disk)
 
     failed = events[-1]
@@ -200,7 +217,7 @@ def test_a_disk_that_fills_up_while_writing_also_fails_for_disk_space(tmp_path, 
 
     monkeypatch.setattr(Path, "write_bytes", full)
     events = []
-    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasJsonWriter(), events.append,
+    run_export(scheduled(tmp_path), RecordingSource(ROWS), OpenpyxlExcelWriter(), PandasExcelWriter(), PandasJsonWriter(), events.append,
                disk=FakeDiskSpace(free=10**9))
 
     assert events[-1].status is JobStatus.FAILED_DISK

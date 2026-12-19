@@ -9,8 +9,8 @@ class DefinitionRepository(Protocol):
             by: int, at: datetime) -> Definition: ...
 
     def update(self, definition_id: int, definition: StoredDefinition, template: TemplateFile | None,
-               sha256: str | None, by: int, at: datetime) -> Definition:
-        """template=None keeps the stored Template."""
+               sha256: str | None, by: int, at: datetime, remove_template: bool = False) -> Definition:
+        """template=None keeps the stored Template, unless remove_template (a switch to a Plain Workbook)."""
         ...
 
     def get(self, definition_id: int, include_deleted: bool = False) -> Definition | None: ...

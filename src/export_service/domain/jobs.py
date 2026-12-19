@@ -66,6 +66,11 @@ class DefinitionSnapshot:
     write_headers: bool
     rows_per_sheet: int
 
+    @property
+    def uses_template(self) -> bool:
+        """With a Template the Excel Output fills it; without one, pandas writes a Plain Workbook."""
+        return self.template_filename is not None
+
     def to_dict(self) -> dict:
         return asdict(self)
 

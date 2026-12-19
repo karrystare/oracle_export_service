@@ -10,9 +10,17 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from export_service.domain.definitions import PLAIN_SHEET
 from export_service.domain.jobs import ExportRequest, JobStage, JobStatus, OutputKind, output_file_name
 from export_service.domain.units import format_bytes
-from export_service.ports.building import DataSource, ExcelWriter, JsonWriter, Placement, SessionEnded
+from export_service.ports.building import (
+    DataSource,
+    ExcelWriter,
+    JsonWriter,
+    Placement,
+    PlainExcelWriter,
+    SessionEnded,
+)
 from export_service.ports.jobs import OutputBuilt, RowsFetched, StageReached, WorkerEvent, WorkerFailed, WorkerFinished
 from export_service.ports.system import DiskSpace
 
@@ -27,6 +35,7 @@ def run_export(
     request: ExportRequest,
     source: DataSource,
     excel: ExcelWriter,
+    plain_excel: PlainExcelWriter,
     json: JsonWriter,
     report: Report,
     progress_interval_seconds: float = 0.5,
@@ -36,7 +45,7 @@ def run_export(
     """Run one Export. A Scheduled Run (request.output_dir set) needs `disk` to check for room first."""
     job_id = request.job_id
     try:
-        _build(request, source, excel, json, report, progress_interval_seconds, disk)
+        _build(request, source, excel, plain_excel, json, report, progress_interval_seconds, disk)
     except DiskFull as full:
         report(WorkerFailed(job_id, JobStatus.FAILED_DISK, "DiskFull", str(full), peak_bytes=peak_memory()))
         return
@@ -56,8 +65,8 @@ def run_export(
     report(WorkerFinished(job_id, peak_bytes=peak_memory()))
 
 
-def _build(request: ExportRequest, source: DataSource, excel: ExcelWriter, json: JsonWriter, report: Report,
-           progress_interval_seconds: float, disk: DiskSpace | None) -> None:
+def _build(request: ExportRequest, source: DataSource, excel: ExcelWriter, plain_excel: PlainExcelWriter,
+           json: JsonWriter, report: Report, progress_interval_seconds: float, disk: DiskSpace | None) -> None:
     job_id = request.job_id
     snapshot = request.snapshot
     report(StageReached(job_id, JobStage.FETCHING))
@@ -69,12 +78,14 @@ def _build(request: ExportRequest, source: DataSource, excel: ExcelWriter, json:
     if snapshot.output_xlsx:
         report(StageReached(job_id, JobStage.BUILDING_EXCEL, 0))
         started = time.perf_counter()
-        build = excel.write(
-            request.template,
-            frame,
-            Placement(snapshot.target_sheet, snapshot.start_cell, snapshot.write_headers, snapshot.rows_per_sheet),
-            _throttled(job_id, report, progress_interval_seconds),
-        )
+        progress = _throttled(job_id, report, progress_interval_seconds)
+        if snapshot.uses_template:
+            placement = Placement(snapshot.target_sheet, snapshot.start_cell, snapshot.write_headers,
+                                  snapshot.rows_per_sheet)
+            build = excel.write(request.template, frame, placement, progress)
+        else:
+            placement = Placement(PLAIN_SHEET, snapshot.start_cell, snapshot.write_headers, snapshot.rows_per_sheet)
+            build = plain_excel.write(frame, placement, progress)
         _save(request, OutputKind.XLSX, build.data, disk)
         report(OutputBuilt(job_id, OutputKind.XLSX, size=len(build.data), build_ms=_ms_since(started),
                            data=build.data if request.keep_outputs else None,

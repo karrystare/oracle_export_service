@@ -3,8 +3,10 @@
 import hashlib
 import json
 from datetime import datetime, timedelta
+from io import BytesIO
 from zoneinfo import ZoneInfo
 
+import openpyxl
 import pytest
 
 from conftest import GB, add_ldap_account, make_settings
@@ -201,6 +203,19 @@ def test_a_successful_run_becomes_the_latest_output_and_replaces_the_one_before(
     folder = container.paths.outputs_dir / str(definition.id)
     assert sorted(path.name for path in folder.iterdir()) == [f"job-{second.id}.json", f"job-{second.id}.xlsx"], (
         "the old files are gone, and no temporary ones are left")
+
+
+def test_a_definition_without_a_template_gets_a_plain_workbook_as_its_latest_output(schedules, admin, container,
+                                                                                    job_runner):
+    plain = container.definitions.create(admin, draft(name="GL plain", use_template=False, template=None,
+                                                      output_json=False))
+    nightly(schedules, admin, plain)
+    schedules.run_now(admin, plain.id)
+    job_runner.run_all()
+
+    xlsx = container.latest_outputs.latest(plain.id)[OutputKind.XLSX]
+    workbook = openpyxl.load_workbook(BytesIO(container.latest_outputs.path_of(xlsx).read_bytes()))
+    assert workbook.sheetnames == ["Data"] and workbook["Data"]["A2"].value is not None
 
 
 def test_a_failed_run_keeps_the_latest_output_and_leaves_no_partial_files(schedules, admin, definition, container,

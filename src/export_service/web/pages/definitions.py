@@ -60,6 +60,7 @@ def new_definition(
         target_sheet=None,
         start_cell="A2",
         write_headers=True,
+        use_template=False,  # a Template is optional: start with a Plain Workbook
     )
     return _editor(request, container, account, blank, action="/definitions", title="New definition")
 
@@ -145,6 +146,7 @@ def _stored_draft(definition) -> DefinitionDraft:
         start_cell=definition.start_cell,
         write_headers=definition.write_headers,
         rows_per_sheet=definition.rows_per_sheet,
+        use_template=definition.uses_template,
     )
 
 
@@ -246,6 +248,7 @@ async def _draft_from(request: Request) -> DefinitionDraft:
         write_headers="write_headers" in form,
         rows_per_sheet=_whole_number(form.get("rows_per_sheet")),
         copy_template_from=int(copy_of) if copy_of.isdigit() else None,
+        use_template=form.get("excel_layout", "template") != "plain",
     )
 
 

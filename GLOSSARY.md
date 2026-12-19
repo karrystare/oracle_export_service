@@ -7,7 +7,7 @@ This service exports large Oracle query results into Excel templates and JSON, e
 ### Exports
 
 **Definition**:
-A saved, named export. It holds the SQL, which Oracle connection to use, which Outputs to produce, and where data goes in the Template.
+A saved, named export. It holds the SQL, which Oracle connection to use, which Outputs to produce, and whether the Excel Output fills a Template or is a Plain Workbook.
 _Avoid_: report, query, saved query
 
 **Parameter**:
@@ -15,15 +15,19 @@ A named `:placeholder` in a Definition's SQL. The person running the Definition 
 _Avoid_: filter, argument, variable
 
 **Template**:
-The Excel workbook a Definition's data is written into.
+The Excel workbook a Definition's data is written into, for a Definition that has one.
 _Avoid_: base file, skeleton, layout
+
+**Plain Workbook**:
+An Excel Output built without a Template: pandas writes the rows into a new workbook, on a sheet called Data, with no formatting except dates.
+_Avoid_: default workbook, blank template, raw export
 
 **Target Sheet**:
 The sheet in the Template that receives the data.
 _Avoid_: data tab
 
 **Start Cell**:
-The Template cell that receives the first data value. Its row is the Style Row.
+The cell that receives the first data value. In a Template, its row is the Style Row.
 _Avoid_: anchor, dump cell, origin
 
 **Style Row**:
@@ -31,7 +35,7 @@ The Template row at the Start Cell. Its formatting is repeated, column by column
 _Avoid_: format row, sample row
 
 **Split Sheet**:
-A fresh copy of the untouched Target Sheet. The data continues on it once the current sheet has reached its row limit.
+The next sheet the data continues on once the current one has reached its row limit: a fresh copy of the untouched Target Sheet, or in a Plain Workbook a new sheet.
 _Avoid_: overflow sheet, page, part
 
 **Output**:
