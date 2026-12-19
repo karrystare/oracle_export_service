@@ -93,12 +93,13 @@ class DefinitionService:
             start_cell=original.start_cell,
             write_headers=original.write_headers,
             rows_per_sheet=original.rows_per_sheet,
-            copy_template_from=original.id,
+            copy_template_from=original.id if original.uses_template else None,
+            use_template=original.uses_template,
         )
 
     def create(self, actor: Account, draft: DefinitionDraft) -> Definition:
         self._require_admin(actor)
-        if draft.template is None and draft.copy_template_from is not None:
+        if draft.use_template and draft.template is None and draft.copy_template_from is not None:
             draft = replace(draft, template=self._definitions.template(draft.copy_template_from))
         stored, template = self._check(draft, current_template=None, definition_id=None)
         created = self._definitions.add(stored, template, _sha256(template), by=actor.id, at=self._clock.now())
@@ -112,7 +113,8 @@ class DefinitionService:
         current = self._definitions.template(definition_id)
         stored, template = self._check(draft, current_template=current, definition_id=definition_id)
         updated = self._definitions.update(
-            definition_id, stored, template, _sha256(template), by=actor.id, at=self._clock.now()
+            definition_id, stored, template, _sha256(template), by=actor.id, at=self._clock.now(),
+            remove_template=not draft.use_template and current is not None,
         )
         self._record(actor, AuditAction.DEFINITION_UPDATED, updated)
         return updated
@@ -133,7 +135,11 @@ class DefinitionService:
     def _check(
         self, draft: DefinitionDraft, current_template: TemplateFile | None, definition_id: int | None
     ) -> tuple[StoredDefinition, TemplateFile | None]:
-        """The draft as it will be stored, plus a new Template to save (None keeps the current one)."""
+        """The draft as it will be stored, plus a new Template to save (None keeps the current one).
+
+        A Plain Workbook (use_template=False) has no Template and no Target Sheet; whatever was chosen
+        for them is ignored.
+        """
         errors: dict[str, str] = {}
         name = draft.name.strip()
         if not name:
@@ -148,15 +154,17 @@ class DefinitionService:
         if not (draft.output_xlsx or draft.output_json):
             errors["outputs"] = "Choose at least one Output: Excel, JSON or both."
 
-        template = draft.template
+        template = draft.template if draft.use_template else None
+        current_template = current_template if draft.use_template else None
         sheets: list[str] = []
         if template is not None:
             sheets = self._read_sheets(template, errors)
         elif current_template is not None:
             sheets = self._read_sheets(current_template, errors)
         if draft.output_xlsx:
-            if template is None and current_template is None:
-                errors.setdefault("template", "An Excel Output needs a Template. Upload one.")
+            if draft.use_template and template is None and current_template is None:
+                errors.setdefault("template", "Upload a Template, or choose a Plain Workbook to write the rows "
+                                              "into a new workbook.")
             elif sheets and draft.target_sheet not in sheets:
                 errors["target_sheet"] = f"Choose a sheet from the Template: {', '.join(sheets)}."
             errors.update(placement_errors(draft.start_cell, draft.write_headers, draft.rows_per_sheet))
@@ -170,7 +178,7 @@ class DefinitionService:
             sql_text=draft.sql_text.strip(),
             output_xlsx=draft.output_xlsx,
             output_json=draft.output_json,
-            target_sheet=draft.target_sheet or None,
+            target_sheet=(draft.target_sheet or None) if draft.use_template else None,
             start_cell=draft.start_cell.strip().upper(),
             write_headers=draft.write_headers,
             rows_per_sheet=draft.rows_per_sheet,

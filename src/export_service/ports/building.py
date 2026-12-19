@@ -49,5 +49,11 @@ class ExcelWriter(Protocol):
     def write(self, template: bytes, frame: "pd.DataFrame", placement: Placement, progress: Progress) -> ExcelBuild: ...
 
 
+class PlainExcelWriter(Protocol):
+    """A Plain Workbook, for a Definition without a Template: rows + placement -> workbook bytes."""
+
+    def write(self, frame: "pd.DataFrame", placement: Placement, progress: Progress) -> ExcelBuild: ...
+
+
 class JsonWriter(Protocol):
     def write(self, frame: "pd.DataFrame") -> bytes: ...

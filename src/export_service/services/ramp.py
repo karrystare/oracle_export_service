@@ -91,7 +91,8 @@ class RampService:
 
         snapshot = replace(snapshot_of(definition), output_xlsx=OutputKind.XLSX in outputs,
                            output_json=OutputKind.JSON in outputs)
-        template = self._definitions.template(definition.id).data if snapshot.output_xlsx else None
+        stored = self._definitions.template(definition.id) if snapshot.output_xlsx else None
+        template = stored.data if stored else None  # None: a Plain Workbook
         ramp = self._ramps.add(NewRampTest(
             definition_id=definition.id, snapshot=snapshot, params=bound_values(definition, params), steps=steps,
             memory_cap_bytes=cap, narrow_down=narrow_down, fetch_method=self._fetch_method, created_by=actor.id,

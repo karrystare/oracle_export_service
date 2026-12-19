@@ -115,6 +115,44 @@ def test_editing_without_a_new_template_keeps_the_old_one(admin, container):
     assert (edited.description, edited.template_sha256) == ("Changed", definition.template_sha256)
 
 
+def layout_chosen(page: str) -> str:
+    [chosen] = re.findall(r'name="excel_layout" value="(\w+)" checked', page)
+    return chosen
+
+
+def test_a_new_definition_starts_as_a_plain_workbook_and_saves_without_a_template(admin, container):
+    assert layout_chosen(admin.get("/definitions/new").text) == "plain"
+
+    response = save(admin, template=None, excel_layout="plain", target_sheet=None, start_cell="A2")
+
+    assert response.status_code == 303
+    definition = container.definitions.list()[0]
+    assert definition.output_xlsx and not definition.uses_template
+    page = unescape(admin.get("/definitions").text)
+    assert "Plain Workbook" in page and "Data!A2" in page
+    assert "Plain Workbook · Data!A2" in unescape(admin.get(f"/definitions/{definition.id}/run").text)
+
+
+def test_choosing_template_without_uploading_one_says_how_to_fix_it(admin):
+    response = save(admin, template=None, excel_layout="template")
+
+    assert response.status_code == 400
+    assert "Upload a Template, or choose a Plain Workbook" in unescape(response.text)
+
+
+def test_an_edit_switches_a_definition_to_a_plain_workbook(admin, container):
+    save(admin)
+    definition = container.definitions.list()[0]
+    assert layout_chosen(admin.get(f"/definitions/{definition.id}/edit").text) == "template"
+
+    response = save(admin, url=f"/definitions/{definition.id}", template=None, excel_layout="plain")
+
+    assert response.status_code == 303
+    assert container.definitions.template(definition.id) is None
+    assert layout_chosen(admin.get(f"/definitions/{definition.id}/edit").text) == "plain"
+    assert "sales.xlsx" not in admin.get("/definitions").text
+
+
 def test_copy_opens_a_prefilled_editor_and_saves_a_second_definition(admin, container):
     save(admin)
     original = container.definitions.list()[0]

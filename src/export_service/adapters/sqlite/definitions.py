@@ -57,6 +57,7 @@ class SqliteDefinitionRepository:
         sha256: str | None,
         by: int,
         at: datetime,
+        remove_template: bool = False,
     ) -> Definition:
         assignments = ", ".join(f"{field.strip()} = ?" for field in _FIELDS.split(","))
         params: list = [*_values(definition), by, at.isoformat()]
@@ -64,6 +65,8 @@ class SqliteDefinitionRepository:
         if template is not None:
             template_sql = ", template_blob = ?, template_filename = ?, template_sha256 = ?"
             params += [template.data, template.filename, sha256]
+        elif remove_template:
+            template_sql = ", template_blob = NULL, template_filename = NULL, template_sha256 = NULL"
         with closing(self._db.connect()) as conn:
             conn.execute(
                 f"UPDATE definitions SET {assignments}, updated_by = ?, updated_at = ?{template_sql} WHERE id = ?",

@@ -40,8 +40,13 @@
     {{ field_error("outputs") }}
   </fieldset>
 
-  <fieldset>
-    <legend>Template and placement (Excel)</legend>
+  <fieldset class="excel-layout">
+    <legend>Excel Output</legend>
+    <label class="inline"><input type="radio" name="excel_layout" value="plain"{% if not values.use_template %} checked{% endif %}> Plain Workbook</label>
+    <label class="inline"><input type="radio" name="excel_layout" value="template"{% if values.use_template %} checked{% endif %}> Fill a Template</label>
+    <p class="muted small plain-only">pandas writes the rows into a new workbook, on a sheet called {{ plain_sheet }}. No formatting except dates.</p>
+
+    <div class="template-only">
     <label>Template (.xlsx)
       <input type="file" name="template" accept=".xlsx"
         hx-post="/definitions/template-sheets" hx-encoding="multipart/form-data" hx-trigger="change"
@@ -54,13 +59,14 @@
     {{ field_error("template") }}
 
     {% with sheets=sheets, selected=values.target_sheet, error=errors.get("target_sheet") %}{% include "_target_sheet.html" %}{% endwith %}
+    </div>
 
     <label>Start cell <input name="start_cell" value="{{ values.start_cell }}" size="8" required></label>
-    <p class="muted small">The Template's row at the Start Cell is the Style Row: every data row copies its formatting.</p>
+    <p class="muted small template-only">The Template's row at the Start Cell is the Style Row: every data row copies its formatting.</p>
     {{ field_error("start_cell") }}
     <label class="inline"><input type="checkbox" name="write_headers"{% if values.write_headers %} checked{% endif %}> Write column headers in the row above the Start Cell</label>
     <label>Rows per sheet <input name="rows_per_sheet" value="{{ values.rows_per_sheet }}" inputmode="numeric" size="10"></label>
-    <p class="muted small">After this many rows a new sheet starts from a fresh copy of the Template sheet. Default {{ "{:,}".format(default_rows_per_sheet) }}.</p>
+    <p class="muted small">After this many rows a new sheet starts<span class="template-only"> from a fresh copy of the Template sheet</span><span class="plain-only">: {{ plain_sheet }} (2), {{ plain_sheet }} (3) and so on</span>. Default {{ "{:,}".format(default_rows_per_sheet) }}.</p>
     {{ field_error("rows_per_sheet") }}
   </fieldset>
 

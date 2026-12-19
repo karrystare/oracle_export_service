@@ -7,9 +7,18 @@ Exports large Oracle query results into Excel templates and JSON, entirely in me
 - Decisions: [docs/adr](docs/adr)
 - Work plan: [.scratch/oracle-export-service/issues](.scratch/oracle-export-service/issues)
 
+## Excel Output: a Plain Workbook or a Template
+
+In the Definition editor, the Excel Output is one of these:
+
+- **Plain Workbook** (where a new Definition starts): no Template to upload. pandas writes the rows (`DataFrame.to_excel`) into a new workbook, on a sheet called `Data`, with no formatting except dates. The Start Cell, headers, Split Sheets (`Data (2)`, `Data (3)` …), cleaning and "text stays text" work as below; there's no Style Row.
+- **Fill a Template**: upload an .xlsx and pick its Target Sheet, as described next.
+
+Switching a Definition to Plain Workbook removes its Template; switching back needs a new upload. A Ramp Test measures whichever one the Definition uses, so a Ceiling found with a Plain Workbook doesn't say what a Template export can do.
+
 ## How an Excel Output fills its Template
 
-Each Definition names a Template (.xlsx), a Target Sheet and a Start Cell such as `C5`.
+A Definition that fills a Template names it (.xlsx), a Target Sheet and a Start Cell such as `C5`.
 
 - **The Start Cell's row is the Style Row.** Data column 1 takes the style of the Start Cell, data column 2 the style of the cell to its right, and so on. That style goes on every data row, including cells whose value is empty.
 - **Headers**, when switched on, go in the row above the Start Cell. That row keeps the Template's own styles.

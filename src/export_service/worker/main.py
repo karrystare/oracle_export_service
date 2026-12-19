@@ -7,6 +7,7 @@ aren't pickled into a second copy.
 from dataclasses import replace
 from multiprocessing.connection import Connection
 
+from export_service.adapters.excel.plain_writer import PandasExcelWriter
 from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.data_source import FakeDataSource
 from export_service.adapters.json.writer import PandasJsonWriter
@@ -31,7 +32,7 @@ def run_in_child(request: ExportRequest, config: WorkerConfig, connection: Conne
             connection.send((EVENT, event))
 
     try:
-        run_export(request, _data_source(config), OpenpyxlExcelWriter(), PandasJsonWriter(), report,
+        run_export(request, _data_source(config), OpenpyxlExcelWriter(), PandasExcelWriter(), PandasJsonWriter(), report,
                    config.progress_interval_seconds, peak_memory=own_peak_memory, disk=ShutilDiskSpace())
     finally:
         connection.close()

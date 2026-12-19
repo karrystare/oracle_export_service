@@ -131,7 +131,7 @@ The second purpose is the main one. The numbers are used to settle an argument, 
    - **How rows get into pandas** *(my call)*: the default is `pd.read_sql(sql, <raw oracledb connection>, params=binds)`, the plain pandas way. `ORACLE_FETCH_METHOD=arrow` switches to oracledb's `fetch_df_all()` → `to_pandas()`, which uses less memory. The method used is saved on the job and shown on the ramp-test result page. The ceiling depends on the method, so the page has to say which one was used.
    - **LOBs** come back as plain `str`/`bytes` (`oracledb.defaults.fetch_lobs = False`). The worker never holds LOB locators.
    - **Bind parameters are always strings** *(my call)*. If a column needs another type, the admin converts in the SQL, for example `WHERE period = TO_DATE(:period, 'YYYY-MM')`. The editor shows the parameter names it found in the SQL as read-only.
-6. **Build the Excel file** (if the definition asks for one):
+6. **Build the Excel file** (if the definition asks for one). A definition without a template gets a **Plain Workbook** instead: pandas `DataFrame.to_excel` (openpyxl engine, in memory) writes the rows on a sheet `Data`, from the start cell, with headers above it if on, `Data (2)`, `Data (3)` … every `rows_per_sheet` rows, the same cleaning, and text kept as text. *(Your rule, 2026-12-19; the sheet name and the rest are my call.)* With a template:
    1. Load the template bytes with `openpyxl.load_workbook` in normal mode.
    2. Write into the target sheet from the start cell. **The start row in the template is the style row.** For example, with start cell `C5` the template has cells `C5`, `D5`, … already formatted. The first data row goes into that row.
       - **Copying the style:** every data row takes the style of the style row, column by column. Data column *i* gets the style of template cell (start row, start column + *i*). This happens **whether or not the value is null**, so a null in the last column still leaves a correctly formatted empty cell. *(Your rule.)*
@@ -244,7 +244,7 @@ These were agreed from wireframes during brainstorming. The wireframes are saved
 | Login | everyone | A username/password form. Pending users see "waiting for approval" and rejected users see "access denied". |
 | **A · Dashboard** | approved | **Tiles:** workers busy out of max, server RAM in use, jobs today, failures today, failed Scheduled Runs, free disk on `OUTPUT_DIR`, and the last measured ceiling per ramp-tested definition. **Below the tiles:** a "running now" table (job, definition, user, stage, rows, RAM now, elapsed) and a peak-RAM-per-job chart for the last 7 days, with failed jobs in red. |
 | **C0 · Definitions list** | approved | **Controls:** search by name or SQL, filter by connection, and **+ New definition** (admin). **Columns:** name and description, connection, outputs, template and start cell, last run result and rows, last peak RAM, updated by and when. **Row actions:** Run (everyone), plus Edit, Copy, Ramp test and Delete (admin). **Also:** a "Latest" column with download links for the Latest Output and its run time, a schedule indicator (the next run time, or "last scheduled run failed" in red), and **Run schedule now** (admin). |
-| **C · Definition editor** | admin | Name, description, Oracle connection (a dropdown of connections from config), SQL, outputs (xlsx and/or json), template upload or replace, target sheet (a dropdown filled from the uploaded template's sheet names), start cell, write headers, rows per sheet (default 1,000,000). **Copy** opens the editor pre-filled with the name "X (copy)". Saving returns to the list. **Schedule section:** on/off, cron expression, a value or date token for each Parameter, and a preview of the next 3 run times and the next run's Parameter values. Copy doesn't copy the Schedule; it starts off. |
+| **C · Definition editor** | admin | Name, description, Oracle connection (a dropdown of connections from config), SQL, outputs (xlsx and/or json), Excel layout (**Plain Workbook**, where a new definition starts, or **Fill a Template**), template upload or replace, target sheet (a dropdown filled from the uploaded template's sheet names), start cell, write headers, rows per sheet (default 1,000,000). **Copy** opens the editor pre-filled with the name "X (copy)". Saving returns to the list. **Schedule section:** on/off, cron expression, a value or date token for each Parameter, and a preview of the next 3 run times and the next run's Parameter values. Copy doesn't copy the Schedule; it starts off. |
 | Delete confirm | admin | **Soft delete:** the definition is hidden from the list, but its jobs and ramp tests stay readable and are labelled "definition deleted". |
 | **D · Run / job page** | approved | Parameter inputs, then **Run**. Live stages: queued, fetching, building Excel (sheet, row, total), building JSON, ready. Shows RAM now and peak so far. Download buttons appear when the job is done. Shows "result expired" after the TTL. |
 | Jobs list | approved | Jobs you're allowed to see, filterable by definition, status and user. Each links to its job page. |
@@ -278,7 +278,7 @@ app/
     sqlite/        SQLite repositories, schema and migrations
     ldap/          ldap3-based Authenticator
     oracle/        python-oracledb thick-mode DataSource
-    excel/         openpyxl template ExcelWriter (normal mode, start cell, sheet split)
+    excel/         openpyxl template ExcelWriter (normal mode, start cell, sheet split), pandas PlainExcelWriter
     json/          JsonWriter
     runtime/       ProcessJobRunner (dispatcher, child processes, watchdog, Windows Job Object),
                    InMemoryResultStore, LocalOutputFileStore, SchedulePoller (background loop),
@@ -310,7 +310,7 @@ app/
 - **`container.py` is the only place that knows the concrete classes.** *(My call: a hand-written composition root plus FastAPI `Depends`, not a DI library.)*
 - `create_app(settings, container=None)` lets tests pass in a container built from fakes.
 - **The worker has its own small composition step.** A child process can't receive live connections, so it rebuilds the adapters it needs (DataSource, ExcelWriter, JsonWriter) from the settings it's given.
-- The `ExcelWriter` port is the point where the team's library plugs in later. Its contract is: *template bytes + DataFrame + placement settings → workbook bytes, with progress callbacks.*
+- The `ExcelWriter` port is the point where the team's library plugs in later. Its contract is: *template bytes + DataFrame + placement settings → workbook bytes, with progress callbacks.* A definition without a template uses the `PlainExcelWriter` port instead: the same contract without the template bytes.
 
 ### 9.3 Demo mode
 
@@ -437,6 +437,7 @@ To keep the service running after a reboot, the README shows how to set up a Win
 - Up to 32 workers.
 - Excel splits every 1M rows.
 - openpyxl normal mode (not write-only), filling an Excel template that openpyxl loads.
+- The template is optional: a definition can instead get a plain workbook written by pandas (`DataFrame.to_excel`). *(2026-12-19.)*
 - The start cell is configurable.
 - The template's start row is a style row. Its style is copied down to every data row column by column, including cells whose value is null.
 - Metrics are saved in SQLite log tables. There's no external monitoring tool, because you have your own custom dashboard.

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from export_service.adapters.fakes.authenticator import FakeAuthenticator
+from export_service.adapters.excel.plain_writer import PandasExcelWriter
 from export_service.adapters.excel.template_writer import OpenpyxlExcelWriter
 from export_service.adapters.fakes.clock import FakeClock
 from export_service.adapters.fakes.data_source import FakeDataSource
@@ -139,7 +140,7 @@ class InlineJobRunner:
         while self.pending:
             request = self.pending.pop(0)
             self.emit(WorkerStarted(request.job_id, pid=os.getpid(), running_jobs=1))
-            run_export(request, self.source, OpenpyxlExcelWriter(), PandasJsonWriter(), self.emit, 0, disk=self.disk)
+            run_export(request, self.source, OpenpyxlExcelWriter(), PandasExcelWriter(), PandasJsonWriter(), self.emit, 0, disk=self.disk)
 
 
 @pytest.fixture

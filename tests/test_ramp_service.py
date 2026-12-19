@@ -103,6 +103,18 @@ def test_steps_run_one_after_another_until_the_table_runs_out(ramps, admin, defi
     assert all(container.jobs.output(admin, job.id, OutputKind.XLSX) is None for job in steps), "and thrown away"
 
 
+def test_a_definition_without_a_template_is_ramp_tested_on_plain_workbooks(ramps, admin, container, job_runner):
+    plain = container.definitions.create(admin, draft(name="GL plain", use_template=False, template=None))
+    job_runner.source.rows = 3
+    ramp = start(ramps, admin, plain, steps=[2, 3, 5])
+    assert not ramp.snapshot.uses_template and job_runner.pending[0].template is None
+
+    job_runner.run_all()
+
+    assert ramps.get(ramp.id).status is RampStatus.TABLE_EXHAUSTED
+    assert all(job.xlsx_bytes for job in ramps.steps(ramp.id)), "each plain workbook is measured"
+
+
 def test_a_ceiling_failure_ends_the_test_with_the_range(ramps, admin, definition, job_runner):
     ramp = start(ramps, admin, definition, memory_cap_bytes=6 * GB)
     pass_step(job_runner, current_step(ramps, ramp))

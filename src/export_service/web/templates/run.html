@@ -9,7 +9,8 @@
   <dl class="facts">
     <dt>Connection</dt><dd>{{ definition.connection_name }}</dd>
     <dt>Outputs</dt><dd>{{ definition.outputs | join(", ") }}</dd>
-    {% if definition.output_xlsx %}<dt>Template</dt><dd>{{ definition.template_filename }} · {{ definition.target_sheet }}!{{ definition.start_cell }}</dd>{% endif %}
+    {% if definition.output_xlsx and definition.uses_template %}<dt>Template</dt><dd>{{ definition.template_filename }} · {{ definition.target_sheet }}!{{ definition.start_cell }}</dd>
+    {%- elif definition.output_xlsx %}<dt>Excel</dt><dd>Plain Workbook · {{ plain_sheet }}!{{ definition.start_cell }}</dd>{% endif %}
   </dl>
   {% for name in definition.parameters %}
     <label>{{ name }} <input name="param:{{ name }}" autocomplete="off"></label>
