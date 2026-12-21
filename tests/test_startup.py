@@ -5,6 +5,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+import psutil
 import pytest
 from conftest import make_settings
 from fastapi.testclient import TestClient
@@ -196,3 +197,56 @@ def test_uvicorn_serves_https_when_a_certificate_and_key_are_set(var_dir, tmp_pa
 def test_a_certificate_that_is_not_there_is_refused(var_dir, tmp_path):
     with pytest.raises(ValueError, match="no file"):
         make_settings(var_dir, ssl_certfile=tmp_path / "missing.crt", ssl_keyfile=tmp_path / "missing.key")
+
+
+# Memory Ballast: RAM held on purpose, to simulate a busy server ---------------------------------------
+
+MiB = 1024**2
+
+
+def working_set() -> int:
+    """This process's memory as Task Manager shows it."""
+    return psutil.Process().memory_info().rss
+
+
+def test_memory_ballast_is_off_by_default_and_takes_a_size_with_units(var_dir):
+    assert make_settings(var_dir).memory_ballast == 0
+    assert make_settings(var_dir, memory_ballast="512MiB").memory_ballast == 512 * MiB
+    with pytest.raises(ValueError):
+        make_settings(var_dir, memory_ballast="-1GiB")
+
+
+def test_while_serving_the_service_holds_its_memory_ballast_and_lets_go_at_shutdown(var_dir):
+    ballast = 256 * MiB
+    before = working_set()
+    with TestClient(create_app(make_settings(var_dir, memory_ballast=ballast))):
+        serving = working_set()
+    stopped = working_set()
+
+    assert serving - before > 0.9 * ballast
+    assert serving - stopped > 0.9 * ballast
+
+
+def test_a_memory_ballast_is_announced_at_startup(var_dir, caplog):
+    with caplog.at_level(logging.WARNING, logger="export_service"):
+        start_app(make_settings(var_dir, memory_ballast="1MiB"))
+
+    [warning] = [r for r in caplog.records if "MEMORY_BALLAST" in r.getMessage()]
+    assert warning.levelno == logging.WARNING
+    assert "1.0MiB" in warning.getMessage()
+
+
+def test_without_a_memory_ballast_nothing_is_announced(settings, caplog):
+    with caplog.at_level(logging.WARNING, logger="export_service"):
+        start_app(settings)
+
+    assert not [r for r in caplog.records if "MEMORY_BALLAST" in r.getMessage()]
+
+
+def test_a_memory_ballast_the_server_cannot_give_stops_startup_with_a_clear_error(var_dir, caplog):
+    with caplog.at_level(logging.ERROR, logger="export_service"), pytest.raises(MemoryError):
+        start_app(make_settings(var_dir, memory_ballast="1PiB"))
+
+    [error] = [r for r in caplog.records if "MEMORY_BALLAST" in r.getMessage()]
+    assert error.levelno == logging.ERROR
+    assert "1.0PiB" in error.getMessage()

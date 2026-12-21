@@ -68,6 +68,10 @@ _Avoid_: max RAM, RSS, memory usage
 The memory limit at which a Worker is stopped and its Job counts as out of memory.
 _Avoid_: RAM limit, quota
 
+**Memory Ballast**:
+RAM the service holds on purpose while it runs, so Exports see a server that much busier. Used only for testing.
+_Avoid_: data pack, pre-allocated RAM, dummy load
+
 **Schedule**:
 A Definition's cron timing, together with the Parameter values to use when it fires. A Definition has at most one Schedule.
 _Avoid_: cron job, timer, trigger

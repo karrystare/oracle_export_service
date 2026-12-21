@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from pydantic import ByteSize
 
 from export_service.adapters.runtime.environment import prepare_runtime
 from export_service.config import Settings
@@ -43,6 +44,8 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
             container.ramps.recover_after_restart()
             container.latest_outputs.recover_after_restart()
             container.schedules.recover_after_restart()
+            if settings.memory_ballast:
+                container.memory_ballast = _hold_memory_ballast(settings.memory_ballast)
             container.jobs.start()
             container.schedule_poller.start()
             container.housekeeping_poller.start()
@@ -68,6 +71,7 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
             container.housekeeping_poller.stop()
             container.http_metrics.flush()  # what the last few seconds counted
         finally:
+            container.memory_ballast = None
             logging_handle.close()
 
     app = FastAPI(title="Oracle Export Service", lifespan=lifespan)
@@ -91,3 +95,19 @@ def create_app(settings: Settings, container: Container | None = None) -> FastAP
     app.include_router(schedules.router)
     app.include_router(me.router)
     return app
+
+
+def _hold_memory_ballast(size: ByteSize) -> bytearray:
+    """Take `size` of RAM and keep it, so Exports run on a server that looks that much busier.
+
+    Windows hands over zeroed pages for it straight away, so it shows in Task Manager at once.
+    """
+    try:
+        ballast = bytearray(size)
+    except MemoryError:
+        logger.error(f"Can't hold MEMORY_BALLAST={size.human_readable()}: the server can't give that much "
+                     "memory. Lower MEMORY_BALLAST, or set it to 0 to turn it off.")
+        raise
+    logger.warning(f"MEMORY_BALLAST: holding {size.human_readable()} of RAM on purpose, so Exports run on a "
+                   "server that looks this much busier. Set MEMORY_BALLAST=0 to turn it off.")
+    return ballast
