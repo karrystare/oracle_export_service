@@ -74,6 +74,7 @@ Each Job runs in its own Worker process, so a Job that runs out of memory takes 
 - **Peak Memory** is the higher of the watchdog's highest reading and the Worker's own peak at exit. A sample goes in `job_events` about once a second, with the stage and rows done.
 - **Failures** are recorded with the reason, the stage reached and the rows done: `failed_oom` (over the cap, or a `MemoryError`), `failed_killed` (the Worker died without saying why, most likely out of memory), `failed_timeout` (longer than `JOB_MAX_SECONDS`).
 - **Admission.** A queued Job waits while the server has less than `MIN_HOST_FREE_MEMORY` available.
+- **Simulating a busy server.** Set `MEMORY_BALLAST` (for example `512MiB`) and the service holds that much RAM for as long as it runs, the way another program on the server would. Exports then have that much less to work with: Jobs wait for `MIN_HOST_FREE_MEMORY` sooner and run out of memory sooner. The Memory Cap doesn't shrink, just as it wouldn't for another program. Startup logs a warning while it's on, and stops with an error if the server can't give that much. When Windows runs short of memory it may move the held RAM to the page file, as it would any idle program's memory. `0`, the default, turns it off.
 - **Cancel, restart, shutdown.** An Admin can cancel a queued or running Job. Jobs left unfinished by a crash become `failed_restart` on the next start. On shutdown, running Jobs get `SHUTDOWN_GRACE_SECONDS` before they're stopped (`failed_shutdown`). Disabling an Account cancels its queued Exports.
 
 ### Oracle failures

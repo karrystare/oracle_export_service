@@ -354,7 +354,7 @@ app/
 | Local admin | `LOCAL_ADMIN_USERNAME` (default `admin`), `LOCAL_ADMIN_INITIAL_PASSWORD` (used only when the account is first created) |
 | LDAP | `AUTH_BACKEND` (`ldap`/`fake`), `LDAP_URL`, `LDAP_USE_SSL`, `LDAP_USER_DN_TEMPLATE` (direct bind) **or** `LDAP_BIND_DN` + `LDAP_BIND_PASSWORD` + `LDAP_BASE_DN` + `LDAP_USER_FILTER` (search, then bind), `LDAP_TIMEOUT_SECONDS` |
 | Oracle | `DATA_SOURCE` (`oracle`/`fake`), `ORACLE_CLIENT_LIB_DIR`, `ORACLE_CONNECTIONS` (JSON: name → dsn, user, password), `ORACLE_FETCH_METHOD` (`read_sql`/`arrow`), `ORACLE_FETCH_ARRAYSIZE` (default 5000). Passwords live only in the environment, never in SQLite. |
-| Workers | `WORKER_MAX` (1–32), `MEMORY_RESERVE` (default 4 GB; the default cap is physical RAM minus this), `MIN_HOST_FREE_MEMORY`, `WATCHDOG_INTERVAL`, `JOB_MAX_SECONDS` (default 4 h), `SHUTDOWN_GRACE_SECONDS` |
+| Workers | `WORKER_MAX` (1–32), `MEMORY_RESERVE` (default 4 GB; the default cap is physical RAM minus this), `MIN_HOST_FREE_MEMORY`, `WATCHDOG_INTERVAL`, `JOB_MAX_SECONDS` (default 4 h), `SHUTDOWN_GRACE_SECONDS`, `MEMORY_BALLAST` (default 0; for testing, RAM the service holds while it runs, to simulate a busy server) |
 | Results | `RESULT_TTL_MINUTES` (30), `RESULT_STORE_MAX_BYTES` |
 | Ramp | `RAMP_DEFAULT_STEPS`, `NARROW_RESOLUTION` |
 | Schedules | `SCHEDULE_POLL_SECONDS` (30), `SCHEDULE_TIMEZONE` (default: server local time zone), `OUTPUT_DIR` |

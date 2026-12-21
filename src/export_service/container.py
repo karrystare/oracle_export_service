@@ -80,6 +80,8 @@ class Container:
     dashboard: DashboardService
     sessions: SessionCookies
     readiness: ReadinessService
+    # The RAM held while serving when MEMORY_BALLAST is set, to simulate a busy server.
+    memory_ballast: bytearray | None = None
 
 
 def build_container(

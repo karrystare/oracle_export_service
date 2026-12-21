@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     memory_reserve: ByteSize = ByteSize(4 * 1024**3)
     # A queued Job waits while the server has less than this available.
     min_host_free_memory: ByteSize = ByteSize(1024**3)
+    # For testing only: the service holds this much RAM while it runs, so Exports see a busy server.
+    memory_ballast: ByteSize = ByteSize(0)
     # How often the watchdog reads each Worker's memory, in seconds.
     watchdog_interval: float = Field(default=0.25, gt=0)
     # A Job running longer than this is killed (failed_timeout).
